@@ -1,6 +1,7 @@
 // Trades do diário. Ficam no aparelho (localStorage); as fotos ficam em photos.js.
 import seed from './seed.json';
 import seedPhotos from './seedPhotos.json';
+import levelSeed from './levelSeed.json';
 import { uid } from './util.js';
 import { setQuotaHandler } from './store.js';
 
@@ -19,6 +20,9 @@ export const LEVEL_CHECKS = [
   { k: 'yield', t: 'Yield a favor' },
 ];
 export const levelOf = t => (t.level >= 1 && t.level <= 3 ? +t.level : 0);
+// nível 3/2/1 aparece como Setup A/B/C
+export const LEVEL_NAME = { 3: 'A', 2: 'B', 1: 'C' };
+export const setupName = n => (LEVEL_NAME[n] ? `Setup ${LEVEL_NAME[n]}` : '');
 export const PHOTO_LABELS = ['Entrada', 'Saída', 'Setup', 'Extra'];
 
 let quotaWarned = false;
@@ -43,6 +47,16 @@ function load() {
     // v0.2: cada trade passa a ter fotos. Os prints do TradingView do histórico já vêm dentro do app.
     if (!Array.isArray(t.photos)) { t.photos = seedPhotoOf(t); changed = true; }
     if (t.createdAt === undefined) { t.createdAt = Date.now(); changed = true; }
+  }
+  // v0.3: setup A/B/C da Planilha forex (uma vez só; não mexe em trade que já tem setup)
+  if (localStorage.getItem('dt:lvlseed') !== '1') {
+    const GR = { A: 3, B: 2, C: 1 };
+    for (const t of list) {
+      if (t.level) continue;
+      const lv = levelSeed[`${t.date}|${t.asset}`] || GR[t.grade];
+      if (lv) { t.level = lv; changed = true; }
+    }
+    try { localStorage.setItem('dt:lvlseed', '1'); } catch { /* */ }
   }
   if (changed) save(list);
   return list;

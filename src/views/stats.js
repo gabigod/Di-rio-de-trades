@@ -151,11 +151,11 @@ function setups(list) {
   const lvChk = D.LEVEL_CHECKS.map(c => ({ name: c.t, w: A.stats(lvTrades.filter(t => t.lvlChk.includes(c.k))), wo: A.stats(lvTrades.filter(t => !t.lvlChk.includes(c.k))) }));
   const cell = (st) => (st.n ? `<span class="num ${rCls(st.exp)}">${fmtR(st.exp, 2)}</span><small>${st.n}</small>` : '<span class="mut">—</span>');
   const html = `
-    ${lvN ? card('Força do setup', `<table class="cmp lvt"><tr><th></th><th>Trades</th><th>Acerto</th><th>Por trade</th><th>Total</th></tr>
-        ${lvG.map(x => `<tr data-act="flt-lvl" data-k="${x.n}"><td><span class="lvb l${x.n}">Nível ${x.n}</span></td><td class="num">${x.st.closed}</td><td class="num">${x.st.closed ? pct(x.st.winrate, 0) : '—'}</td><td class="num ${rCls(x.st.exp)}">${x.st.closed ? fmtR(x.st.exp, 2) : '—'}</td><td class="num ${rCls(x.st.sumR)}">${x.st.closed ? fmtR(x.st.sumR, 1) : '—'}</td></tr>`).join('')}</table>
+    ${lvN ? card('Setup A, B e C', `<table class="cmp lvt"><tr><th></th><th>Trades</th><th>Acerto</th><th>Por trade</th><th>Total</th></tr>
+        ${lvG.map(x => `<tr data-act="flt-lvl" data-k="${x.n}"><td><span class="lvb l${x.n}">${D.setupName(x.n)}</span></td><td class="num">${x.st.closed}</td><td class="num">${x.st.closed ? pct(x.st.winrate, 0) : '—'}</td><td class="num ${rCls(x.st.exp)}">${x.st.closed ? fmtR(x.st.exp, 2) : '—'}</td><td class="num ${rCls(x.st.sumR)}">${x.st.closed ? fmtR(x.st.sumR, 1) : '—'}</td></tr>`).join('')}</table>
         ${lvTrades.length >= 5 ? `<table class="cmp" style="margin-top:14px"><tr><th>Item</th><th>Com</th><th>Sem</th></tr>${lvChk.map(r => `<tr><td>${esc(r.name)}</td><td>${cell({ ...r.w, n: r.w.closed })}</td><td>${cell({ ...r.wo, n: r.wo.closed })}</td></tr>`).join('')}</table>` : ''}
-        ${lvN < 30 ? `<p class="hint" style="margin-top:10px">Com ${lvN} ${lvN === 1 ? 'trade' : 'trades'} ainda é cedo. Mantenha o mesmo risco até uns 50 por nível antes de mudar a mão.</p>` : ''}`, 'Toque num nível para ver os trades')
-      : need('Força do setup', 'Marque o nível (1, 2 ou 3) ao registrar cada trade. Aqui você vê se o Nível 3 realmente rende mais antes de arriscar mais nele.')}
+        ${lvN < 30 ? `<p class="hint" style="margin-top:10px">Com ${lvN} ${lvN === 1 ? 'trade' : 'trades'} ainda é cedo. Mantenha o mesmo risco até uns 50 por setup antes de mudar a mão.</p>` : ''}`, 'Toque num setup para ver os trades')
+      : need('Setup A, B e C', 'Marque o setup (A, B ou C) ao registrar cada trade. Aqui você vê se o A realmente rende mais antes de arriscar mais nele.')}
     ${ser.length > 1 && cg.labels.length > 1 ? chartCard({ title: 'Evolução por estratégia', sub: 'R acumulado mês a mês', id: 'c-str', h: 210, legendHtml: legend('c-str', ser.map(x => ({ name: x.key, color: x.color }))), table: tableFrom(cg.labels, ser.map(x => ({ name: x.key, data: x.data })), v => fmtR(v, 1)) }) : ''}
     ${card('Por estratégia', hbars(rowsOf(byS, 'flt-strat'), v => fmtR(v, 1)), 'Toque para ver os trades')}
     ${byC.length > 1 || (byC[0] && byC[0].key !== '—') ? card('Por categoria', hbars(rowsOf(byC, 'flt-cat'), v => fmtR(v, 1))) : ''}
@@ -207,7 +207,7 @@ function disc(list) {
       : need('O que ficou na mesa', 'Preencha “Chegou a” (quantos R o trade chegou a ter a favor) para ver quanto os ganhos deixaram e quantas perdas já estiveram no lucro.')}
     ${gr.length ? card('Qualidade da execução', hbars(gr.map(x => ({ label: `Nota ${x.key}`, sub: `${x.n} trades · ${fmtR(x.exp, 2)} por trade`, v: +x.sumR.toFixed(2) })), v => fmtR(v, 1)), 'R somado por nota de execução') : ''}
     ${md.length ? card('Estado emocional', hbars(md.map(x => ({ label: x.label, sub: `${x.n} trades · ${fmtR(x.exp, 2)} por trade`, v: +x.sumR.toFixed(2) })), v => fmtR(v, 1)), 'R somado conforme como você estava ao entrar')
-      : need('Qualidade e estado emocional', 'Dê uma nota à execução e marque como estava ao entrar (Mais detalhes) para descobrir em quais dias você opera melhor.')}`;
+      : need('Estado emocional', 'Marque como estava ao entrar (Mais detalhes) para descobrir em quais dias você opera melhor.')}`;
   const draw = () => {
     if ($('#c-streak')) mount('c-streak', {
       type: 'bar', data: { labels: ks.map(String), datasets: [barDs(ks.map(k => sd.loss[k] || 0), C.dn, { label: 'Perdas seguidas', maxBarThickness: 14 }), barDs(ks.map(k => sd.win[k] || 0), C.up, { label: 'Ganhos seguidos', maxBarThickness: 14 })] },

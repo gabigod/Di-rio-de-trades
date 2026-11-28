@@ -25,7 +25,7 @@ export function tradeRow(t) {
   return `<div class="trow" data-act="trade" data-id="${t._id}">
     ${thumbCell(t)}
     <div class="mid"><div class="a">${esc(t.asset)}${t.dir ? `<span class="dir ${t.dir === 'BUY' ? 'buy' : 'sell'}">${dirName(t.dir)}</span>` : ''}</div>
-      <div class="b2">${D.levelOf(t) ? `<span class="lvb l${D.levelOf(t)}">N${D.levelOf(t)}</span>` : ''}${esc(t.strategy || 'Sem estratégia')}${t.category ? `<i class="sep"></i>${esc(t.category)}` : ''}</div></div>
+      <div class="b2">${D.levelOf(t) ? `<span class="lvb l${D.levelOf(t)}">${D.LEVEL_NAME[D.levelOf(t)]}</span>` : ''}${esc(t.strategy || 'Sem estratégia')}${t.category ? `<i class="sep"></i>${esc(t.category)}` : ''}</div></div>
     <div class="r"><div class="rr num ${rCls(r)}">${fmtR(r)}</div><div class="dt num">${fmtDate(t.date)}</div></div>
   </div>`;
 }
@@ -115,7 +115,7 @@ acts['t-filter'] = () => {
     const grp = (title, key, opts) => `<div class="fld"><span>${title}</span><div class="qchips pick">${opts.map(([v, l]) => `<button type="button" class="${S.F[key] === v ? 'on' : ''}" data-k="${key}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
     body.querySelector('#flt').innerHTML = `<h2>Filtros</h2>
       ${grp('Resultado', 'res', [['', 'Todos'], ['WIN', 'Ganho'], ['LOSS', 'Perda'], ['BE', 'Empate']])}
-      ${grp('Força do setup', 'lvl', [['', 'Todos'], ['3', 'Nível 3'], ['2', 'Nível 2'], ['1', 'Nível 1'], ['0', 'Sem nível']])}
+      ${grp('Setup', 'lvl', [['', 'Todos'], ['3', 'Setup A'], ['2', 'Setup B'], ['1', 'Setup C'], ['0', 'Sem setup']])}
       ${grp('Fotos', 'photo', [['', 'Todos'], ['with', 'Com foto'], ['without', 'Sem foto']])}
       ${strats.length ? grp('Estratégia', 'strat', [['', 'Todas'], ...strats.map(s => [s, s])]) : ''}
       ${cats.length ? grp('Categoria', 'cat', [['', 'Todas'], ...cats.map(s => [s, s])]) : ''}
@@ -156,7 +156,7 @@ function detailHTML(t) {
     fact('Alvo', has('target') ? price(t.target) : ''), fact('Saída', has('exit') ? price(t.exit) : ''),
     fact('Planejado', rr !== null ? `1 : ${price(Math.round(rr * 100) / 100)}` : ''),
     fact('Chegou a', has('mfe') ? `${fmtR(+t.mfe)}${left > 0.05 ? ` <small>deixou ${price(Math.round(left * 10) / 10)}R</small>` : ''}` : ''),
-    fact('Força', D.levelOf(t) ? `Nível ${D.levelOf(t)}${(t.lvlChk || []).length ? ` <small>${t.lvlChk.map(k => (D.LEVEL_CHECKS.find(c => c.k === k) || {}).t).filter(Boolean).join(', ')}</small>` : ''}` : ''),
+    fact('Setup', D.levelOf(t) ? `${D.setupName(D.levelOf(t))}${(t.lvlChk || []).length ? ` <small>${t.lvlChk.map(k => (D.LEVEL_CHECKS.find(c => c.k === k) || {}).t).filter(Boolean).join(', ')}</small>` : ''}` : ''),
     fact('Qualidade', t.grade ? esc(t.grade) : ''), fact('Estado', mood ? `${mood.e} ${mood.t}` : ''),
   ].join('');
   return `

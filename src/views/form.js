@@ -44,10 +44,10 @@ export function formHTML(t = {}) {
         <button type="button" class="c ${t.dir === 'BUY' ? 'on' : ''}" data-d="BUY">Compra</button>
         <button type="button" class="c ${t.dir === 'SELL' ? 'on' : ''}" data-d="SELL">Venda</button>
       </div></div>
-    <div class="fld"><span>Força do setup</span>
-      <div class="seg lvl" id="f-lvl">${[1, 2, 3].map(n => `<button type="button" class="c ${D.levelOf(t) === n ? 'on' : ''}" data-lv="${n}">Nível ${n}</button>`).join('')}</div>
+    <div class="fld"><span>Setup</span>
+      <div class="seg lvl" id="f-lvl">${[3, 2, 1].map(n => `<button type="button" class="c ${D.levelOf(t) === n ? 'on' : ''}" data-lv="${n}">${D.setupName(n)}</button>`).join('')}</div>
       <div class="qchips pick" id="f-lchk">${D.LEVEL_CHECKS.map(c => `<button type="button" class="${(t.lvlChk || []).includes(c.k) ? 'on' : ''}" data-lc="${c.k}">${c.t}</button>`).join('')}</div>
-      <p class="hint">Cada item a favor soma um nível (os três = Nível 3), ou toque direto no nível. Yield a favor: médias do yield a favor, ou ontem o yield de uma moeda desceu e o da outra subiu na direção do trade.</p></div>
+      <p class="hint">Os três a favor = Setup A, dois = B, um = C. Ou toque direto no setup. Yield a favor: médias do yield a favor, ou ontem o yield de uma moeda desceu e o da outra subiu na direção do trade.</p></div>
     <div class="fld"><span>Resultado em R</span>
       <div class="stepper">
         <button type="button" id="f-minus" aria-label="Menos 0,5">−</button>
@@ -94,10 +94,8 @@ export function formHTML(t = {}) {
         <div class="fld"><span>Erros e desvios</span><div class="qchips pick warn" id="f-tags"></div></div>
       </div>
     </details>
-    <details class="acc" ${openPsy ? 'open' : ''}><summary><span>Qualidade e estado</span><em id="s-psy"></em>${icon('chev')}</summary>
+    <details class="acc" ${openPsy ? 'open' : ''}><summary><span>Estado emocional</span><em id="s-psy"></em>${icon('chev')}</summary>
       <div class="acc-body">
-        <div class="fld"><span>Qualidade do setup</span>
-          <div class="seg" id="f-grade">${['A', 'B', 'C'].map(g => `<button type="button" class="c ${t.grade === g ? 'on' : ''}" data-g="${g}">${g}</button>`).join('')}</div></div>
         <div class="fld"><span>Como você estava</span>
           <div class="moods" id="f-mood">${D.MOODS.map(m => `<button type="button" class="${t.mood === m.k ? 'on' : ''}" data-m="${m.k}"><i>${m.e}</i>${m.t}</button>`).join('')}</div></div>
       </div>
