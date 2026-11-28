@@ -6,7 +6,7 @@ import { acts } from './ui.js';
 export const S = {
   year: 'Todos',
   q: '',
-  F: { res: '', strat: '', cat: '', acc: '', photo: '' },   // filtros da aba Trades
+  F: { res: '', lvl: '', strat: '', cat: '', acc: '', photo: '' },   // filtros da aba Trades
   mode: getSetting('tradesMode', 'list'),                    // 'list' | 'gallery'
   cols: getSetting('galleryCols', 1),
   statsTab: getSetting('statsTab', 'resumo'),

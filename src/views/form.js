@@ -44,6 +44,10 @@ export function formHTML(t = {}) {
         <button type="button" class="c ${t.dir === 'BUY' ? 'on' : ''}" data-d="BUY">Compra</button>
         <button type="button" class="c ${t.dir === 'SELL' ? 'on' : ''}" data-d="SELL">Venda</button>
       </div></div>
+    <div class="fld"><span>Força do setup</span>
+      <div class="seg lvl" id="f-lvl">${[1, 2, 3].map(n => `<button type="button" class="c ${D.levelOf(t) === n ? 'on' : ''}" data-lv="${n}">Nível ${n}</button>`).join('')}</div>
+      <div class="qchips pick" id="f-lchk">${D.LEVEL_CHECKS.map(c => `<button type="button" class="${(t.lvlChk || []).includes(c.k) ? 'on' : ''}" data-lc="${c.k}">${c.t}</button>`).join('')}</div>
+      <p class="hint">Marque o que o setup tem e o nível sai sozinho: os três = Nível 3. Ou toque direto no nível.</p></div>
     <div class="fld"><span>Resultado em R</span>
       <div class="stepper">
         <button type="button" id="f-minus" aria-label="Menos 0,5">−</button>
@@ -116,6 +120,8 @@ export function bindForm(root, t = {}) {
   let photos = (t.photos || []).map(p => ({ ...p }));
   const added = new Set();
   const conf = new Set(t.conf || []), tags = new Set(t.tags || []);
+  let level = D.levelOf(t);
+  const lchk = new Set(t.lvlChk || []);
   let confTouched = false, grade = t.grade || '', mood = t.mood || '';
   const alloc = (t.alloc || []).map(a => ({ ...a }));
   let saved = false;
@@ -144,6 +150,12 @@ export function bindForm(root, t = {}) {
   const r = q('#f-r');
   q('#f-minus').onclick = () => { r.value = Math.round(((+r.value || 0) - .5) * 10) / 10; refresh(); };
   q('#f-plus').onclick = () => { r.value = Math.round(((+r.value || 0) + .5) * 10) / 10; refresh(); };
+  const paintLvl = () => qa('#f-lvl button').forEach(x => x.classList.toggle('on', +x.dataset.lv === level));
+  qa('#f-lvl button').forEach(b => b.onclick = () => { level = level === +b.dataset.lv ? 0 : +b.dataset.lv; paintLvl(); });
+  qa('#f-lchk button').forEach(b => b.onclick = () => {
+    const k = b.dataset.lc; lchk.has(k) ? lchk.delete(k) : lchk.add(k); b.classList.toggle('on');
+    level = Math.max(1, lchk.size); paintLvl();
+  });
   const dirVal = () => (q('#f-dir .on') || {}).dataset?.d || '';
 
   // ----- fotos
@@ -279,6 +291,7 @@ export function bindForm(root, t = {}) {
         openDate: v('#f-open') || undefined, entry: n('#f-entry'), stop: n('#f-stop'), target: n('#f-target'), exit: n('#f-exit'), mfe: n('#f-mfe'),
         conf: confTouched || conf.size || Array.isArray(t.conf) ? [...conf] : undefined,
         tags: confTouched || tags.size || Array.isArray(t.tags) ? [...tags] : undefined,
+        level: level || undefined, lvlChk: lchk.size ? D.LEVEL_CHECKS.map(c => c.k).filter(k => lchk.has(k)) : undefined,
         grade: grade || undefined, mood: mood || undefined,
         alloc: alloc.map(a => ({ acc: a.acc, risk: a.risk, pnl: a.pnl })),
       };

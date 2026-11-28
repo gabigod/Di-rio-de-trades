@@ -12,6 +12,13 @@ export const MOODS = [
   { k: 'calmo', e: '😌', t: 'Calmo' }, { k: 'confiante', e: '😎', t: 'Confiante' },
   { k: 'ansioso', e: '😰', t: 'Ansioso' }, { k: 'cansado', e: '😴', t: 'Cansado' }, { k: 'irritado', e: '😤', t: 'Irritado' },
 ];
+// Força do setup: cada item marcado soma 1; o nível é o total (mínimo 1)
+export const LEVEL_CHECKS = [
+  { k: 'candle', t: 'Candle D1 contra forte' },
+  { k: 'trend', t: 'Tendência bem forte' },
+  { k: 'yield', t: 'Yield a favor' },
+];
+export const levelOf = t => (t.level >= 1 && t.level <= 3 ? +t.level : 0);
 export const PHOTO_LABELS = ['Entrada', 'Saída', 'Setup', 'Extra'];
 
 let quotaWarned = false;

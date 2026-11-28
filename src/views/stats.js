@@ -43,6 +43,7 @@ const toTrades = (key, val, q = false) => {
   acts.go({ dataset: { v: 'trades' } });
 };
 acts['flt-strat'] = el => toTrades('strat', el.dataset.k);
+acts['flt-lvl'] = el => toTrades('lvl', el.dataset.k);
 acts['flt-cat'] = el => toTrades('cat', el.dataset.k);
 acts['flt-asset'] = el => toTrades('', el.dataset.k, true);
 
@@ -144,8 +145,17 @@ function setups(list) {
   const assetRows = assets.length > 10 ? [...assets.slice(0, 5), ...assets.slice(-5)] : assets;
   const byD = A.groupBy(list, t => (t.dir === 'BUY' ? 'Compra' : t.dir === 'SELL' ? 'Venda' : '')).filter(x => x.key !== '—').sort((a, b) => b.sumR - a.sumR);
   const conf = A.flagStats(list, 'conf', confList()), cc = A.byConfCount(list);
+  const lvG = [3, 2, 1].map(n => ({ n, st: A.stats(list.filter(t => D.levelOf(t) === n)) }));
+  const lvN = lvG.reduce((a, x) => a + x.st.closed, 0);
+  const lvTrades = list.filter(t => D.levelOf(t) && Array.isArray(t.lvlChk));
+  const lvChk = D.LEVEL_CHECKS.map(c => ({ name: c.t, w: A.stats(lvTrades.filter(t => t.lvlChk.includes(c.k))), wo: A.stats(lvTrades.filter(t => !t.lvlChk.includes(c.k))) }));
   const cell = (st) => (st.n ? `<span class="num ${rCls(st.exp)}">${fmtR(st.exp, 2)}</span><small>${st.n}</small>` : '<span class="mut">—</span>');
   const html = `
+    ${lvN ? card('Força do setup', `<table class="cmp lvt"><tr><th></th><th>Trades</th><th>Acerto</th><th>Por trade</th><th>Total</th></tr>
+        ${lvG.map(x => `<tr data-act="flt-lvl" data-k="${x.n}"><td><span class="lvb l${x.n}">Nível ${x.n}</span></td><td class="num">${x.st.closed}</td><td class="num">${x.st.closed ? pct(x.st.winrate, 0) : '—'}</td><td class="num ${rCls(x.st.exp)}">${x.st.closed ? fmtR(x.st.exp, 2) : '—'}</td><td class="num ${rCls(x.st.sumR)}">${x.st.closed ? fmtR(x.st.sumR, 1) : '—'}</td></tr>`).join('')}</table>
+        ${lvTrades.length >= 5 ? `<table class="cmp" style="margin-top:14px"><tr><th>Item</th><th>Com</th><th>Sem</th></tr>${lvChk.map(r => `<tr><td>${esc(r.name)}</td><td>${cell({ ...r.w, n: r.w.closed })}</td><td>${cell({ ...r.wo, n: r.wo.closed })}</td></tr>`).join('')}</table>` : ''}
+        ${lvN < 30 ? `<p class="hint" style="margin-top:10px">Com ${lvN} ${lvN === 1 ? 'trade' : 'trades'} ainda é cedo. Mantenha o mesmo risco até uns 50 por nível antes de mudar a mão.</p>` : ''}`, 'Toque num nível para ver os trades')
+      : need('Força do setup', 'Marque o nível (1, 2 ou 3) ao registrar cada trade. Aqui você vê se o Nível 3 realmente rende mais antes de arriscar mais nele.')}
     ${ser.length > 1 && cg.labels.length > 1 ? chartCard({ title: 'Evolução por estratégia', sub: 'R acumulado mês a mês', id: 'c-str', h: 210, legendHtml: legend('c-str', ser.map(x => ({ name: x.key, color: x.color }))), table: tableFrom(cg.labels, ser.map(x => ({ name: x.key, data: x.data })), v => fmtR(v, 1)) }) : ''}
     ${card('Por estratégia', hbars(rowsOf(byS, 'flt-strat'), v => fmtR(v, 1)), 'Toque para ver os trades')}
     ${byC.length > 1 || (byC[0] && byC[0].key !== '—') ? card('Por categoria', hbars(rowsOf(byC, 'flt-cat'), v => fmtR(v, 1))) : ''}
