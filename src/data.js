@@ -14,8 +14,8 @@ export const MOODS = [
 ];
 // Força do setup: cada item marcado soma 1; o nível é o total (mínimo 1)
 export const LEVEL_CHECKS = [
-  { k: 'candle', t: 'Candle D1 contra forte' },
-  { k: 'trend', t: 'Tendência bem forte' },
+  { k: 'trend', t: 'Tendência a favor' },
+  { k: 'zone', t: 'Zona a favor' },
   { k: 'yield', t: 'Yield a favor' },
 ];
 export const levelOf = t => (t.level >= 1 && t.level <= 3 ? +t.level : 0);
