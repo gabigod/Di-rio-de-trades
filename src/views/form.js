@@ -47,7 +47,7 @@ export function formHTML(t = {}) {
     <div class="fld"><span>Força do setup</span>
       <div class="seg lvl" id="f-lvl">${[1, 2, 3].map(n => `<button type="button" class="c ${D.levelOf(t) === n ? 'on' : ''}" data-lv="${n}">Nível ${n}</button>`).join('')}</div>
       <div class="qchips pick" id="f-lchk">${D.LEVEL_CHECKS.map(c => `<button type="button" class="${(t.lvlChk || []).includes(c.k) ? 'on' : ''}" data-lc="${c.k}">${c.t}</button>`).join('')}</div>
-      <p class="hint">Marque o que o setup tem e o nível sai sozinho: os três = Nível 3. Ou toque direto no nível.</p></div>
+      <p class="hint">Marque o que o setup tem e o nível sai sozinho (os três = Nível 3), ou toque direto no nível. Yield a favor: médias do yield a favor, ou ontem o yield de uma moeda desceu e o da outra subiu na direção do trade.</p></div>
     <div class="fld"><span>Resultado em R</span>
       <div class="stepper">
         <button type="button" id="f-minus" aria-label="Menos 0,5">−</button>
