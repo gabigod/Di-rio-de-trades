@@ -149,6 +149,7 @@ function detailHTML(t) {
        ${ph.length > 1 ? `<div class="pdots">${ph.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}`
     : `<div class="no-photo">${icon('image', 30)}<p>${hasLink ? 'Esse trade tem um link do TradingView, mas ainda não virou foto.' : 'Sem foto neste trade.'}</p>
          ${hasLink ? `<button class="btn ghost sm" data-act="t-getlink" data-id="${t._id}">Baixar o print do link</button>` : `<button class="btn ghost sm" data-act="t-edit" data-id="${t._id}">Adicionar foto</button>`}</div>`;
+  const setupNote = D.weakText(t) ? `mais ou menos: ${D.weakText(t)}` : (t.lvlChk || []).map(k => (D.LEVEL_CHECKS.find(c => c.k === k) || {}).t).filter(Boolean).join(', ');
   const facts = [
     fact('Estratégia', esc(t.strategy || '')), fact('Categoria', esc(t.category || '')),
     fact('Abriu em', t.openDate ? `${fmtDMY(t.openDate)}${dur !== null ? ` <small>(${dur} ${dur === 1 ? 'dia' : 'dias'})</small>` : ''}` : ''),
@@ -156,7 +157,7 @@ function detailHTML(t) {
     fact('Alvo', has('target') ? price(t.target) : ''), fact('Saída', has('exit') ? price(t.exit) : ''),
     fact('Planejado', rr !== null ? `1 : ${price(Math.round(rr * 100) / 100)}` : ''),
     fact('Chegou a', has('mfe') ? `${fmtR(+t.mfe)}${left > 0.05 ? ` <small>deixou ${price(Math.round(left * 10) / 10)}R</small>` : ''}` : ''),
-    fact('Setup', D.levelOf(t) ? `${D.setupName(D.levelOf(t))}${(t.lvlChk || []).length ? ` <small>${t.lvlChk.map(k => (D.LEVEL_CHECKS.find(c => c.k === k) || {}).t).filter(Boolean).join(', ')}</small>` : ''}` : ''),
+    fact('Setup', D.levelOf(t) ? `${D.setupName(D.levelOf(t))}${setupNote ? `<small style="display:block;margin:3px 0 0">${setupNote}</small>` : ''}` : ''),
     fact('Qualidade', t.grade ? esc(t.grade) : ''), fact('Estado', mood ? `${mood.e} ${mood.t}` : ''),
   ].join('');
   return `

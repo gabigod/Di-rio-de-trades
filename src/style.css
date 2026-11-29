@@ -338,7 +338,8 @@ h1, h2, h3, .need h3 { text-wrap: balance; }
 .toast.top { top: calc(var(--sat) + 12px); bottom: auto; transform: translate(-50%, -12px); } .toast.top.on { transform: translate(-50%, 0); }
 
 /* Força do setup */
-#f-lchk { margin-top: 8px; }
+.qsub { margin: 12px 0 8px; font-size: 13px; color: var(--mut); }
+#f-lweak { margin-bottom: 8px; }
 .seg.lvl button[data-lv="3"].on { background: rgba(38, 194, 129, .16); border-color: rgba(38, 194, 129, .65); color: #b9f2d6; }
 .seg.lvl button[data-lv="2"].on { background: rgba(79, 140, 255, .15); border-color: rgba(79, 140, 255, .6); color: #cfe0ff; }
 .seg.lvl button[data-lv="1"].on { background: rgba(255, 255, 255, .07); border-color: rgba(255, 255, 255, .3); color: #e8e8e8; }
@@ -347,5 +348,6 @@ h1, h2, h3, .need h3 { text-wrap: balance; }
 .lvb.l2 { color: #cfe0ff; background: rgba(79, 140, 255, .14); border-color: rgba(79, 140, 255, .4); }
 .lvb.l1 { color: #bdbdbd; background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .18); }
 .lvt tr[data-act] { cursor: pointer; }
-.lvt td, .lvt th { text-align: right; }
-.lvt td:first-child, .lvt th:first-child { text-align: left; }
+.lvt { table-layout: fixed; width: 100%; }
+.lvt td, .lvt th { text-align: right; white-space: nowrap; }
+.lvt td:first-child, .lvt th:first-child { text-align: left; width: 31%; }

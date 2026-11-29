@@ -46,8 +46,9 @@ export function formHTML(t = {}) {
       </div></div>
     <div class="fld"><span>Setup</span>
       <div class="seg lvl" id="f-lvl">${[3, 2, 1].map(n => `<button type="button" class="c ${D.levelOf(t) === n ? 'on' : ''}" data-lv="${n}">${D.setupName(n)}</button>`).join('')}</div>
-      <div class="qchips pick" id="f-lchk">${D.LEVEL_CHECKS.map(c => `<button type="button" class="${(t.lvlChk || []).includes(c.k) ? 'on' : ''}" data-lc="${c.k}">${c.t}</button>`).join('')}</div>
-      <p class="hint">Os três a favor = Setup A, dois = B, um = C. Ou toque direto no setup. Yield a favor: médias do yield a favor, ou ontem o yield de uma moeda desceu e o da outra subiu na direção do trade.</p></div>
+      <div class="qsub">O que está mais ou menos?</div>
+      <div class="qchips warn" id="f-lweak">${D.QUAL_ITEMS.map(c => `<button type="button" class="${(t.lvlWeak || []).includes(c.k) ? 'on' : ''}" data-lw="${c.k}">${c.t}</button>`).join('')}</div>
+      <p class="hint">Nenhum = Setup A, um = B, dois ou três = C. Ou toque direto no setup.</p></div>
     <div class="fld"><span>Resultado em R</span>
       <div class="stepper">
         <button type="button" id="f-minus" aria-label="Menos 0,5">−</button>
@@ -119,7 +120,7 @@ export function bindForm(root, t = {}) {
   const added = new Set();
   const conf = new Set(t.conf || []), tags = new Set(t.tags || []);
   let level = D.levelOf(t);
-  const lchk = new Set(t.lvlChk || []);
+  const weak = new Set(t.lvlWeak || []);
   let confTouched = false, grade = t.grade || '', mood = t.mood || '';
   const alloc = (t.alloc || []).map(a => ({ ...a }));
   let saved = false;
@@ -150,9 +151,9 @@ export function bindForm(root, t = {}) {
   q('#f-plus').onclick = () => { r.value = Math.round(((+r.value || 0) + .5) * 10) / 10; refresh(); };
   const paintLvl = () => qa('#f-lvl button').forEach(x => x.classList.toggle('on', +x.dataset.lv === level));
   qa('#f-lvl button').forEach(b => b.onclick = () => { level = level === +b.dataset.lv ? 0 : +b.dataset.lv; paintLvl(); });
-  qa('#f-lchk button').forEach(b => b.onclick = () => {
-    const k = b.dataset.lc; lchk.has(k) ? lchk.delete(k) : lchk.add(k); b.classList.toggle('on');
-    level = Math.max(1, lchk.size); paintLvl();
+  qa('#f-lweak button').forEach(b => b.onclick = () => {
+    const k = b.dataset.lw; weak.has(k) ? weak.delete(k) : weak.add(k); b.classList.toggle('on');
+    level = D.levelFromWeak(weak.size); paintLvl();
   });
   const dirVal = () => (q('#f-dir .on') || {}).dataset?.d || '';
 
@@ -289,7 +290,7 @@ export function bindForm(root, t = {}) {
         openDate: v('#f-open') || undefined, entry: n('#f-entry'), stop: n('#f-stop'), target: n('#f-target'), exit: n('#f-exit'), mfe: n('#f-mfe'),
         conf: confTouched || conf.size || Array.isArray(t.conf) ? [...conf] : undefined,
         tags: confTouched || tags.size || Array.isArray(t.tags) ? [...tags] : undefined,
-        level: level || undefined, lvlChk: lchk.size ? D.LEVEL_CHECKS.map(c => c.k).filter(k => lchk.has(k)) : undefined,
+        level: level || undefined, lvlWeak: weak.size ? D.QUAL_ITEMS.map(c => c.k).filter(k => weak.has(k)) : undefined,
         grade: grade || undefined, mood: mood || undefined,
         alloc: alloc.map(a => ({ acc: a.acc, risk: a.risk, pnl: a.pnl })),
       };

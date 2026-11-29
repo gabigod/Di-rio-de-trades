@@ -13,12 +13,21 @@ export const MOODS = [
   { k: 'calmo', e: '😌', t: 'Calmo' }, { k: 'confiante', e: '😎', t: 'Confiante' },
   { k: 'ansioso', e: '😰', t: 'Ansioso' }, { k: 'cansado', e: '😴', t: 'Cansado' }, { k: 'irritado', e: '😤', t: 'Irritado' },
 ];
-// Força do setup: cada item marcado soma 1; o nível é o total (mínimo 1)
+// Itens "a favor" (v0.2.6 e v0.2.7). Ficam só para mostrar o que já foi marcado nos trades antigos.
 export const LEVEL_CHECKS = [
   { k: 'trend', t: 'Tendência a favor' },
   { k: 'zone', t: 'Zona a favor' },
   { k: 'yield', t: 'Yield a favor' },
 ];
+// Qualidade do setup: todo trade já nasce com tendência, zona e yield a favor.
+// Cada item marcado como "mais ou menos" desce um setup: nenhum = A, um = B, dois ou três = C.
+export const QUAL_ITEMS = [
+  { k: 'candle', t: 'Candle contra', n: 'candle contra' },
+  { k: 'zone', t: 'Zona', n: 'zona' },
+  { k: 'yield', t: 'Yield', n: 'yield' },
+];
+export const levelFromWeak = n => Math.max(1, 3 - n);
+export const weakText = t => (Array.isArray(t.lvlWeak) ? QUAL_ITEMS.filter(i => t.lvlWeak.includes(i.k)).map(i => i.n).join(', ') : '');
 export const levelOf = t => (t.level >= 1 && t.level <= 3 ? +t.level : 0);
 // nível 3/2/1 aparece como Setup A/B/C
 export const LEVEL_NAME = { 3: 'A', 2: 'B', 1: 'C' };
