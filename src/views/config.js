@@ -14,6 +14,10 @@ import { redraw } from '../state.js';
 import { confList, tagList } from './form.js';
 
 const mb = b => num(b / 1048576, b < 10485760 ? 1 : 0) + ' MB';
+const fp = v => String(+(+v).toFixed(3)).replace('.', ',');
+const riskSummary = () => (D.hasSetupRisk()
+  ? [3, 2, 1].filter(n => D.setupRiskOf(n) !== null).map(n => `${D.setupName(n).replace('Setup ', '')} ${fp(D.setupRiskOf(n))}%`).join(' · ') + ' do risco normal'
+  : 'Quanto do risco normal usar em cada setup');
 
 // ---------- arquivo para fora do app ----------
 async function shareFile(name, text, title) {
@@ -73,6 +77,8 @@ acts.settings = () => {
           ${info ? `<div><span>Espaço usado pelo app</span><b class="num">${mb(info.used)}</b></div>` : ''}</div>
         ${pending ? `<p class="hint" style="margin-top:12px">${pending} ${pending === 1 ? 'trade ainda tem' : 'trades ainda têm'} só o link do TradingView, sem foto.</p><button class="btn ghost wide" data-act="tv-all">Baixar os prints dos links</button>` : ''}
         <button class="btn ghost wide" data-act="ph-clean">Liberar espaço de fotos sem uso</button></section>
+      <section class="card"><div class="sec-head"><h3>Risco</h3></div>
+        <button class="lrow" data-act="risk-setup"><i class="lic">${icon('shield', 18)}</i><div class="mid"><div class="a">Risco por setup</div><div class="b2">${riskSummary()}</div></div>${icon('chev', 18)}</button></section>
       <section class="card"><div class="sec-head"><h3>Listas</h3></div>
         <button class="lrow" data-act="list-conf"><i class="lic">${icon('layers', 18)}</i><div class="mid"><div class="a">Confluências</div><div class="b2">${confList().length} marcações para o trade</div></div>${icon('chev', 18)}</button>
         <button class="lrow" data-act="list-tags"><i class="lic">${icon('flag', 18)}</i><div class="mid"><div class="a">Erros</div><div class="b2">${tagList().length} marcações de erro</div></div>${icon('chev', 18)}</button></section>
@@ -130,6 +136,27 @@ acts['tv-all'] = async el => {
   toast(bad ? `${ok} baixados, ${bad} falharam` : `${ok} prints salvos ✓`); refresh();
 };
 acts['ph-clean'] = async () => { await P.gc(D.usedPhotoIds()); toast('Espaço liberado ✓'); refresh(); };
+
+// ---------- risco por setup ----------
+acts['risk-setup'] = () => {
+  const parse = s => { const v = parseFloat(String(s ?? '').replace(',', '.')); return isNaN(v) ? null : v; };
+  const cur = D.setupRiskMap();
+  const body = openSheet(`<h2>Risco por setup</h2>
+    <p class="hint" style="margin:-6px 0 8px">Quanto do risco normal de cada conta usar em cada setup. 100% é o risco normal e 50% é metade. Deixe vazio para não sugerir; o Setup A vazio conta como 100%.</p>
+    ${[3, 2, 1].map(n => `<div class="rs-row"><span class="lvb l${n}">${D.setupName(n)}</span><div class="rs-in"><input class="inp sm" data-s="${n}" inputmode="decimal" value="${cur[n] ?? ''}" placeholder="${n === 3 ? '100' : ''}" autocomplete="off"><em>%</em></div></div>`).join('')}
+    <p class="hint" id="rs-ex" style="margin-top:12px"></p>`, { onClose: () => { refresh(); window.dispatchEvent(new Event('dt:risk')); } });
+  const ins = [...body.querySelectorAll('[data-s]')];
+  const paint = () => {
+    body.querySelector('#rs-ex').textContent = D.hasSetupRisk()
+      ? 'Com risco normal de 1%: ' + [3, 2, 1].filter(n => D.setupRiskOf(n) !== null).map(n => `${D.setupName(n).replace('Setup ', '')} ${fp(D.setupRiskOf(n) / 100)}%`).join(' · ') : '';
+  };
+  ins.forEach(i => i.addEventListener('input', () => {
+    const next = {};
+    ins.forEach(x => { const v = parse(x.value); if (v !== null && v > 0 && v <= 500) next[x.dataset.s] = v; });
+    setSetting('setupRisk', next); paint();
+  }));
+  paint();
+};
 
 // ---------- listas ----------
 function listSheet(title, key, get, defaults) {

@@ -3,7 +3,7 @@ import seed from './seed.json';
 import seedPhotos from './seedPhotos.json';
 import levelSeed from './levelSeed.json';
 import { uid } from './util.js';
-import { setQuotaHandler } from './store.js';
+import { setQuotaHandler, getSetting } from './store.js';
 
 const KEY = 'dt:trades';
 
@@ -27,6 +27,10 @@ export const QUAL_ITEMS = [
   { k: 'yield', t: 'Yield', n: 'yield' },
 ];
 export const levelFromWeak = n => Math.max(1, 3 - n);
+// Risco por setup: quanto do risco normal de cada conta usar (em %). Setup A sem valor conta como 100.
+export const setupRiskMap = () => getSetting('setupRisk', {});
+export const hasSetupRisk = () => [1, 2, 3].some(n => +setupRiskMap()[n] > 0);
+export const setupRiskOf = n => { const v = +setupRiskMap()[n]; return v > 0 ? v : n === 3 ? 100 : null; };
 export const weakText = t => (Array.isArray(t.lvlWeak) ? QUAL_ITEMS.filter(i => t.lvlWeak.includes(i.k)).map(i => i.n).join(', ') : '');
 export const levelOf = t => (t.level >= 1 && t.level <= 3 ? +t.level : 0);
 // nível 3/2/1 aparece como Setup A/B/C

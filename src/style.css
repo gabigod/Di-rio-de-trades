@@ -351,3 +351,7 @@ h1, h2, h3, .need h3 { text-wrap: balance; }
 .lvt { table-layout: fixed; width: 100%; }
 .lvt td, .lvt th { text-align: right; white-space: nowrap; }
 .lvt td:first-child, .lvt th:first-child { text-align: left; width: 31%; }
+.rsug { margin-top: 8px; font-size: 13.5px; color: var(--mut); } .rsug b { color: var(--tx); } .rsug .link { margin-left: 6px; font-size: 13.5px; }
+.al-sug { grid-column: 1 / -1; color: var(--mut); font-size: 12.5px; } .al-sug b { color: var(--tx); }
+.rs-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rs-in { display: flex; align-items: center; gap: 8px; } .rs-in .inp { width: 96px; text-align: right; } .rs-in em { color: var(--mut); font-style: normal; }

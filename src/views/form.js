@@ -11,6 +11,7 @@ import { openLightbox } from '../lightbox.js';
 
 const parse = s => { const v = parseFloat(String(s ?? '').replace(',', '.')); return isNaN(v) ? null : v; };
 const dirName = d => (d === 'BUY' ? 'Compra' : d === 'SELL' ? 'Venda' : '');
+const fp = v => String(+(+v).toFixed(3)).replace('.', ',');
 
 export const confList = () => getSetting('confList', D.DEFAULT_CONF);
 export const tagList = () => getSetting('tagList', D.DEFAULT_TAGS);
@@ -48,7 +49,8 @@ export function formHTML(t = {}) {
       <div class="seg lvl" id="f-lvl">${[3, 2, 1].map(n => `<button type="button" class="c ${D.levelOf(t) === n ? 'on' : ''}" data-lv="${n}">${D.setupName(n)}</button>`).join('')}</div>
       <div class="qsub">O que está mais ou menos?</div>
       <div class="qchips warn" id="f-lweak">${D.QUAL_ITEMS.map(c => `<button type="button" class="${(t.lvlWeak || []).includes(c.k) ? 'on' : ''}" data-lw="${c.k}">${c.t}</button>`).join('')}</div>
-      <p class="hint">Nenhum = Setup A, um = B, dois ou três = C. Ou toque direto no setup.</p></div>
+      <p class="hint">Nenhum = Setup A, um = B, dois ou três = C. Ou toque direto no setup.</p>
+      <div class="rsug" id="f-rsug"></div></div>
     <div class="fld"><span>Resultado em R</span>
       <div class="stepper">
         <button type="button" id="f-minus" aria-label="Menos 0,5">−</button>
@@ -122,7 +124,8 @@ export function bindForm(root, t = {}) {
   let level = D.levelOf(t);
   const weak = new Set(t.lvlWeak || []);
   let confTouched = false, grade = t.grade || '', mood = t.mood || '';
-  const alloc = (t.alloc || []).map(a => ({ ...a }));
+  // u = linha que já existia ou cujo risco você digitou: a sugestão do setup não mexe nela
+  const alloc = (t.alloc || []).map(a => ({ ...a, u: true }));
   let saved = false;
 
   // ----- essenciais
@@ -150,10 +153,22 @@ export function bindForm(root, t = {}) {
   q('#f-minus').onclick = () => { r.value = Math.round(((+r.value || 0) - .5) * 10) / 10; refresh(); };
   q('#f-plus').onclick = () => { r.value = Math.round(((+r.value || 0) + .5) * 10) / 10; refresh(); };
   const paintLvl = () => qa('#f-lvl button').forEach(x => x.classList.toggle('on', +x.dataset.lv === level));
-  qa('#f-lvl button').forEach(b => b.onclick = () => { level = level === +b.dataset.lv ? 0 : +b.dataset.lv; paintLvl(); });
+  // risco sugerido pelo setup: % do risco normal de cada conta
+  const sugRisk = acc => { const m = D.hasSetupRisk() && level ? D.setupRiskOf(level) : null; return m !== null && +acc.riskPct > 0 ? +(+acc.riskPct * m / 100).toFixed(3) : null; };
+  const paintRisk = () => {
+    const el = q('#f-rsug'); if (!el) return;
+    const edit = txt => `<button type="button" class="link" data-act="risk-setup">${txt}</button>`;
+    const m = D.hasSetupRisk() && level ? D.setupRiskOf(level) : null;
+    el.innerHTML = !D.hasSetupRisk() ? edit('Definir o risco por setup')
+      : !level ? '' : m !== null ? `Risco sugerido: <b>${fp(m)}%</b> do normal ${edit('editar')}` : edit(`Definir o risco do ${D.setupName(level)}`);
+  };
+  const onLevel = () => { alloc.forEach(a => { if (!a.u) a.risk = undefined; }); drawAlloc(); paintRisk(); };
+  const onRiskSet = () => { if (root.isConnected) onLevel(); };
+  window.addEventListener('dt:risk', onRiskSet);
+  qa('#f-lvl button').forEach(b => b.onclick = () => { level = level === +b.dataset.lv ? 0 : +b.dataset.lv; paintLvl(); onLevel(); });
   qa('#f-lweak button').forEach(b => b.onclick = () => {
     const k = b.dataset.lw; weak.has(k) ? weak.delete(k) : weak.add(k); b.classList.toggle('on');
-    level = D.levelFromWeak(weak.size); paintLvl();
+    level = D.levelFromWeak(weak.size); paintLvl(); onLevel();
   });
   const dirVal = () => (q('#f-dir .on') || {}).dataset?.d || '';
 
@@ -226,13 +241,19 @@ export function bindForm(root, t = {}) {
     qa('#f-acc [data-a]').forEach(b => b.classList.toggle('on', alloc.some(a => a.acc === b.dataset.a)));
     box.innerHTML = alloc.map(a => {
       const acc = AC.accounts.get(a.acc); if (!acc) return '';
+      const sg = a.u ? null : sugRisk(acc);
+      const shown = a.risk ?? (a.u ? acc.riskPct : (sg ?? acc.riskPct)) ?? '';
       return `<div class="al-row" data-acc="${acc.id}"><div class="al-name"><i class="dot" style="background:${acc.color || '#3987e5'}"></i>${esc(acc.name)}</div>
-        <label><span>Risco %</span><input class="inp sm" data-f="risk" inputmode="decimal" value="${a.risk ?? acc.riskPct ?? ''}"></label>
+        <label><span>Risco %</span><input class="inp sm" data-f="risk" inputmode="decimal" value="${shown}"></label>
         <label><span>Resultado $</span><input class="inp sm" data-f="pnl" type="number" step="any" inputmode="decimal" value="${a.pnl ?? ''}" placeholder="auto"></label>
+        ${sg !== null ? `<div class="al-sug">${D.setupName(level)}: ${fp(D.setupRiskOf(level))}% de ${fp(acc.riskPct)}% = <b>${fp(sg)}%</b></div>` : ''}
         <div class="al-prev num" data-prev></div></div>`;
     }).join('');
-    qa('#f-alloc .al-row input').forEach(inp => inp.oninput = () => { syncAlloc(); refresh(); });
-    refresh();
+    qa('#f-alloc .al-row input').forEach(inp => inp.oninput = () => {
+      if (inp.dataset.f === 'risk') { const a = alloc.find(x => x.acc === inp.closest('.al-row').dataset.acc); if (a) a.u = true; }
+      syncAlloc(); refresh();
+    });
+    syncAlloc(); refresh();
   };
   const syncAlloc = () => {
     qa('#f-alloc .al-row').forEach(row => {
@@ -273,7 +294,7 @@ export function bindForm(root, t = {}) {
     });
   }
   ['#f-entry', '#f-stop', '#f-target', '#f-exit', '#f-mfe', '#f-open', '#f-r'].forEach(id => q(id).addEventListener('input', refresh));
-  renderPhotos(); drawAlloc(); refresh();
+  renderPhotos(); drawAlloc(); paintRisk(); refresh();
 
   return {
     read() {
@@ -296,6 +317,6 @@ export function bindForm(root, t = {}) {
       };
     },
     markSaved() { saved = true; added.forEach(id => P.pending.delete(id)); setTimeout(() => P.gc(D.usedPhotoIds()), 400); },
-    dispose() { if (!saved) added.forEach(id => P.removePhoto(id)); },
+    dispose() { window.removeEventListener('dt:risk', onRiskSet); if (!saved) added.forEach(id => P.removePhoto(id)); },
   };
 }
