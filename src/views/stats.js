@@ -5,7 +5,7 @@ import { $, esc, fmtR, fmtDate, rCls, pct, num, MON, WD, dow, sum, C, alpha, cla
 import { icon } from '../icons.js';
 import { acts } from '../ui.js';
 import { setSetting } from '../store.js';
-import { S, yearChips, filtered } from '../state.js';
+import { S, yearChips, filtered, clearTradeFilters } from '../state.js';
 import { destroyCharts, mount, colorFor, xAxis, yAxis, dateTicks, wash, washDown, lineDs, barDs, tip, legend, tableFrom, chartCard, segBar, hbars } from '../charts.js';
 import { confList, tagList } from './form.js';
 
@@ -13,7 +13,6 @@ const TABS = [['resumo', 'Resumo'], ['tempo', 'Tempo'], ['setups', 'Setups'], ['
 const tk = v => (v === 0 ? '0' : (v > 0 ? '+' : '−') + num(Math.abs(v), Math.abs(v) % 1 ? 1 : 0));
 const short = r => fmtR(r, 1).replace(/R$/, '');
 const sgn = v => (v > 0 ? C.up : v < 0 ? C.dn : C.neutral);
-const GRIDLESS = { grid: { display: false } };
 
 export function renderStats() {
   $('#view').innerHTML = `
@@ -25,10 +24,11 @@ export function renderStats() {
 }
 function fill() {
   destroyCharts();
-  const list = filtered();
-  $('#st-sub').innerHTML = `${list.length} trades<i class="sep"></i>${S.year === 'Todos' ? 'todo o histórico' : S.year}`;
+  const all = filtered(), list = all.filter(t => !A.isOpen(t)), nOpen = all.length - list.length;
+  $('#st-sub').innerHTML = `${list.length} fechados${nOpen ? ` · ${nOpen} em aberto` : ''}<i class="sep"></i>${S.year === 'Todos' ? 'todo o histórico' : S.year}`;
   const body = $('#st-body');
-  if (!list.length) { body.innerHTML = need('Sem trades neste período', 'Escolha outro ano ou registre um trade para ver os gráficos.'); return; }
+  if (!all.length) { body.innerHTML = need('Sem trades neste período', 'Escolha outro ano ou registre um trade para ver os gráficos.'); return; }
+  if (!list.length) { body.innerHTML = need('Nenhum trade fechado ainda', `${nOpen} ${nOpen === 1 ? 'trade em aberto' : 'trades em aberto'}. Os gráficos usam apenas operações já fechadas.`); return; }
   const out = ({ resumo, tempo, setups, disc }[S.statsTab] || resumo)(list);
   body.innerHTML = out.html; if (out.draw) out.draw();
 }
@@ -38,7 +38,7 @@ acts['st-tab'] = el => {
   fill(); $('#view').scrollTop = 0;
 };
 const toTrades = (key, val, q = false) => {
-  Object.keys(S.F).forEach(k => { S.F[k] = ''; }); S.q = '';
+  clearTradeFilters(); S.sort = 'recent'; setSetting('tradesSort', 'recent');
   if (q) S.q = val; else S.F[key] = val;
   acts.go({ dataset: { v: 'trades' } });
 };
@@ -121,7 +121,7 @@ function tempo(list) {
       <p class="mg-read" id="mg-read">${g.years.map(y => `<b>${y}</b> <span class="num ${rCls(g.tot[y])}">${fmtR(g.tot[y], 1)}</span>`).join('<i class="sep"></i>')}</p>`, 'Cada quadrado é um mês. Toque para ver os detalhes.')}
     ${chartCard({ title: 'Por dia da semana', sub: 'R somado em cada dia', id: 'c-wd', h: 150, table: wdTable })}
     ${roll.length >= 5 ? chartCard({ title: 'Expectativa móvel', sub: 'R médio por trade nas últimas 20 operações', id: 'c-roll', h: 170, table: tableFrom(roll.map(r => fmtDate(r.date)), [{ name: 'R por trade', data: roll.map(r => +r.exp.toFixed(2)) }], v => fmtR(v)) })
-      : need('Expectativa móvel', 'Aparece quando houver pelo menos 25 trades no período.')}
+      : need('Expectativa móvel', 'Aparece quando houver pelo menos 24 trades fechados no período.')}
     ${dur.n >= 3 ? card('Tempo no trade', `<div class="tiles t3"><div class="tile"><div class="k">Média</div><div class="v num">${num(dur.avg, 1)}d</div><div class="s">${dur.n} trades</div></div>
       <div class="tile"><div class="k">Ganhos</div><div class="v num pos">${dur.nW ? num(dur.avgW, 1) + 'd' : '—'}</div><div class="s">${dur.nW} trades</div></div>
       <div class="tile"><div class="k">Perdas</div><div class="v num neg">${dur.nL ? num(dur.avgL, 1) + 'd' : '—'}</div><div class="s">${dur.nL} trades</div></div></div>`, 'Dias entre abrir e fechar')
@@ -157,7 +157,8 @@ function setups(list) {
         ${lvG.map(x => `<tr data-act="flt-lvl" data-k="${x.n}"><td><span class="lvb l${x.n}">${D.setupName(x.n)}</span></td><td class="num">${x.st.closed}</td><td class="num">${x.st.closed ? pct(x.st.winrate, 0) : '—'}</td><td class="num ${rCls(x.st.exp)}">${x.st.closed ? fmtR(x.st.exp, 2) : '—'}</td><td class="num ${rCls(x.st.sumR)}">${x.st.closed ? fmtR(x.st.sumR, 1) : '—'}</td></tr>`).join('')}</table>
         ${wkN >= 5 ? `<table class="cmp lvt" style="margin-top:14px"><tr><th>Mais ou menos</th><th>Trades</th><th>Acerto</th><th>Por trade</th><th>Total</th></tr>${wkRows.map(r => `<tr><td>${esc(r.name)}</td><td class="num">${r.st.closed}</td><td class="num">${r.st.closed ? pct(r.st.winrate, 0) : '—'}</td><td class="num ${rCls(r.st.exp)}">${r.st.closed ? fmtR(r.st.exp, 2) : '—'}</td><td class="num ${rCls(r.st.sumR)}">${r.st.closed ? fmtR(r.st.sumR, 1) : '—'}</td></tr>`).join('')}</table><p class="hint" style="margin-top:8px">Trades em que o item estava mais ou menos. Compare o “por trade” com o do Setup A.</p>` : ''}
         ${lvTrades.length >= 5 ? `<table class="cmp" style="margin-top:14px"><tr><th>Item</th><th>Com</th><th>Sem</th></tr>${lvChk.map(r => `<tr><td>${esc(r.name)}</td><td>${cell({ ...r.w, n: r.w.closed })}</td><td>${cell({ ...r.wo, n: r.wo.closed })}</td></tr>`).join('')}</table>` : ''}
-        ${lvN < 30 ? `<p class="hint" style="margin-top:10px">Com ${lvN} ${lvN === 1 ? 'trade' : 'trades'} ainda é cedo. Mantenha o mesmo risco até uns 50 por setup antes de mudar a mão.</p>` : ''}`, 'Toque num setup para ver os trades')
+        ${lvN < 30 ? `<p class="hint" style="margin-top:10px">Com ${lvN} ${lvN === 1 ? 'trade' : 'trades'} ainda é cedo. Mantenha o mesmo risco até uns 50 por setup antes de mudar a mão.</p>` : ''}
+        <div class="plan-strip"><span>Plano: risco normal <b>${num(D.baseRisk(), 2)}%</b> · ${[3, 2, 1].map(n => `${D.LEVEL_NAME[n]} ${D.setupRiskOf(n) !== null ? num(D.setupRiskPct(n), 2) + '%' : '—'}`).join(' · ')}</span><button type="button" class="link" data-act="risk-setup">Editar</button></div>`, 'Toque num setup para ver os trades')
       : need('Setup A, B e C', 'Marque o setup ao registrar cada trade e toque no que estiver mais ou menos (candle contra, zona ou yield). Aqui você vê se o A realmente rende mais antes de arriscar mais nele.')}
     ${ser.length > 1 && cg.labels.length > 1 ? chartCard({ title: 'Evolução por estratégia', sub: 'R acumulado mês a mês', id: 'c-str', h: 210, legendHtml: legend('c-str', ser.map(x => ({ name: x.key, color: x.color }))), table: tableFrom(cg.labels, ser.map(x => ({ name: x.key, data: x.data })), v => fmtR(v, 1)) }) : ''}
     ${card('Por estratégia', hbars(rowsOf(byS, 'flt-strat'), v => fmtR(v, 1)), 'Toque para ver os trades')}
@@ -191,7 +192,9 @@ function disc(list) {
   const q = s.closed ? s.losses / s.closed : 0;
   const waits = [3, 4, 5, 6, 8].map(k => ({ k, w: A.expectedWait(q, k) }));
   const worst100 = q > 0 && q < 1 ? Math.max(1, Math.round(Math.log(100 * (1 - q)) / Math.log(1 / q))) : 0;
-  const mfe = A.mfeStats(list);
+  const mfe = A.mfeStats(list), plan = A.planStats(list);
+  const ra = A.riskAdherence(list, t => D.setupRiskPct(D.levelOf(t)));
+  const ex = D.EXECUTIONS.map(x => ({ label: x.t, ...A.stats(list.filter(t => t.exec === x.k)) })).filter(x => x.n);
   const gr = A.groupBy(list.filter(t => t.grade), t => t.grade).sort((a, b) => a.key.localeCompare(b.key));
   const md = A.groupBy(list.filter(t => t.mood), t => t.mood).map(m => { const mo = D.MOODS.find(x => x.k === m.key); return { ...m, label: mo ? `${mo.e} ${mo.t}` : m.key }; }).sort((a, b) => b.exp - a.exp);
   const html = `
@@ -208,7 +211,18 @@ function disc(list) {
         <div class="tile"><div class="k">Perdas chegaram a</div><div class="v num">${mfe.nL ? '+' + num(mfe.loserAvg, 2) + 'R' : '—'}</div><div class="s">antes de virar (${mfe.nL})</div></div>
         <div class="tile"><div class="k">Perdas com +1R</div><div class="v num">${mfe.loserWent1}</div><div class="s">de ${mfe.nL}</div></div></div>`, 'Baseado no campo “Chegou a” (máximo a favor)')
       : need('O que ficou na mesa', 'Preencha “Chegou a” (quantos R o trade chegou a ter a favor) para ver quanto os ganhos deixaram e quantas perdas já estiveram no lucro.')}
-    ${gr.length ? card('Qualidade da execução', hbars(gr.map(x => ({ label: `Nota ${x.key}`, sub: `${x.n} trades · ${fmtR(x.exp, 2)} por trade`, v: +x.sumR.toFixed(2) })), v => fmtR(v, 1)), 'R somado por nota de execução') : ''}
+    ${plan.n >= 3 ? card('Plano versus execução', `<div class="tiles t3">
+        <div class="tile"><div class="k">Alvo planejado</div><div class="v num">${num(plan.winPlan, 2)}R</div><div class="s">média nos ganhos</div></div>
+        <div class="tile"><div class="k">Saída real</div><div class="v num ${rCls(plan.winReal)}">${fmtR(plan.winReal)}</div><div class="s">${plan.winPlan ? pct(plan.winReal / plan.winPlan * 100, 0) : '—'} do alvo</div></div>
+        <div class="tile"><div class="k">Bateu o alvo</div><div class="v num">${plan.hitRate !== null ? pct(plan.hitRate, 0) : '—'}</div><div class="s">${plan.mfeN ? `${plan.hit} de ${plan.mfeN} com MFE` : 'preencha “Chegou a”'}</div></div></div>
+      <p class="hint" style="margin-top:10px">${plan.earlyWins} de ${plan.wins} ganhos saíram abaixo de 80% do alvo planejado (${plan.n} trades com entrada, stop e alvo).</p>`, 'Compara o R:R planejado com o resultado realizado') : ''}
+    ${ra.n >= 3 ? card('Aderência ao risco do setup', kv([
+      ['Dentro do risco sugerido', `${ra.ok} de ${ra.n} trades (${pct(ra.ok / ra.n * 100, 0)})`, ra.over ? '' : 'pos'],
+      ['Expectativa dentro do plano', fmtR(ra.okStats.exp), rCls(ra.okStats.exp)],
+      ...(ra.over ? [['Expectativa acima do risco', `${fmtR(ra.overStats.exp)} (${ra.over} trades)`, rCls(ra.overStats.exp)]] : []),
+    ]), 'Baseado no campo “Risco usado” (tolerância de 10%)') : ''}
+    ${ex.length ? card('Execução do plano', hbars(ex.map(x => ({ label: x.label, sub: `${x.n} trades · ${fmtR(x.exp, 2)} por trade`, v: +x.sumR.toFixed(2) })), v => fmtR(v, 1)), 'R somado conforme você seguiu o plano') : ''}
+    ${gr.length ? card('Qualidade da execução (antigo)', hbars(gr.map(x => ({ label: `Nota ${x.key}`, sub: `${x.n} trades · ${fmtR(x.exp, 2)} por trade`, v: +x.sumR.toFixed(2) })), v => fmtR(v, 1)), 'Notas de versões anteriores') : ''}
     ${md.length ? card('Estado emocional', hbars(md.map(x => ({ label: x.label, sub: `${x.n} trades · ${fmtR(x.exp, 2)} por trade`, v: +x.sumR.toFixed(2) })), v => fmtR(v, 1)), 'R somado conforme como você estava ao entrar')
       : need('Estado emocional', 'Marque como estava ao entrar (Mais detalhes) para descobrir em quais dias você opera melhor.')}`;
   const draw = () => {
