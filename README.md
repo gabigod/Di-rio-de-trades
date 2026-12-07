@@ -15,7 +15,7 @@ App Android (APK) para registrar e analisar trades em R, com visual preto AMOLED
 
 ## Como gerar o APK
 
-A cada push no branch `main`, o GitHub Actions roda os testes, compila e publica o APK em **Releases** (`DiarioDeTrades.apk`). Baixe no celular e instale. As versões novas instalam por cima, sem perder os dados (o APK é sempre assinado com a mesma chave).
+A cada push no branch `main`, o GitHub Actions roda os testes, compila e publica o APK em **Releases** (`DiarioDeTrades.apk`) usando a versão do `package.json` (ex.: `v0.4.0`). Baixe no celular e instale. As versões novas instalam por cima, sem perder os dados (o APK é sempre assinado com a mesma chave).
 
 ## Desenvolvimento
 

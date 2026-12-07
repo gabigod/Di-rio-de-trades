@@ -37,10 +37,15 @@ jobs:
       - name: Copiar para o Android
         run: npx cap sync android
 
+      - name: Ler versão do app
+        id: ver
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Compilar APK
         working-directory: android
         env:
           VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: ${{ steps.ver.outputs.version }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
@@ -56,7 +61,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v0.2.${{ github.run_number }}"
+          BASE="v${{ steps.ver.outputs.version }}"
+          if gh release view "$BASE" >/dev/null 2>&1; then
+            TAG="${BASE}-build.${{ github.run_number }}"
+          else
+            TAG="$BASE"
+          fi
           gh release create "$TAG" DiarioDeTrades.apk \
             --title "Diário de Trades $TAG" \
             --notes "Baixe o arquivo DiarioDeTrades.apk no celular e instale. Versão gerada a partir do commit ${GITHUB_SHA::7}." \
