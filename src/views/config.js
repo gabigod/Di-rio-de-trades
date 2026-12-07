@@ -1,113 +1,157 @@
-// Ajustes: backup e restauração (com fotos), prints do TradingView, listas e sobre.
+// Aba Ajustes: backup e restauração (com fotos), exportação CSV, risco, limites, listas e sobre.
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import pkg from '../../package.json';
 import * as D from '../data.js';
-import * as AC from '../accounts.js';
 import * as P from '../photos.js';
-import { esc, num, todayISO } from '../util.js';
+import { tradesToCSV } from '../export.js';
+import { esc, num, todayISO, fmtDateFull, parseNum, validISO, daysBetween } from '../util.js';
 import { icon } from '../icons.js';
-import { acts, toast, openSheet, openPage, confirmSheet } from '../ui.js';
-import { allSettings, replaceSettings, setSetting } from '../store.js';
+import { acts, toast, openSheet, confirmSheet } from '../ui.js';
+import { allSettings, replaceSettings, setSetting, getSetting } from '../store.js';
 import { redraw } from '../state.js';
 import { confList, tagList } from './form.js';
 
 const mb = b => num(b / 1048576, b < 10485760 ? 1 : 0) + ' MB';
 const fp = v => String(+(+v).toFixed(3)).replace('.', ',');
-const riskSummary = () => (D.hasSetupRisk()
-  ? [3, 2, 1].filter(n => D.setupRiskOf(n) !== null).map(n => `${D.setupName(n).replace('Setup ', '')} ${fp(D.setupRiskOf(n))}%`).join(' · ') + ' do risco normal'
-  : 'Quanto do risco normal usar em cada setup');
+const riskSummary = () => {
+  const parts = [3, 2, 1].map(n => `${D.LEVEL_NAME[n]} ${D.setupRiskPct(n) !== null ? fp(D.setupRiskPct(n)) + '%' : '—'}`);
+  return `Normal ${fp(D.baseRisk())}% · ${parts.join(' · ')}`;
+};
+const limitsSummary = () => {
+  const l = D.riskLimits();
+  if (!l.day && !l.week) return 'Aviso no Painel ao chegar no limite de perda';
+  return [l.day ? `Dia −${fp(l.day)}R` : '', l.week ? `Semana −${fp(l.week)}R` : ''].filter(Boolean).join(' · ');
+};
 
 // ---------- arquivo para fora do app ----------
-async function shareFile(name, text, title) {
+async function shareFile(name, text, title, mime = 'application/json') {
   if (Capacitor.isNativePlatform()) {
     const r = await Filesystem.writeFile({ path: name, data: text, directory: Directory.Cache, encoding: Encoding.UTF8 });
-    await Share.share({ title, url: r.uri, dialogTitle: 'Guardar backup' });
+    await Share.share({ title, url: r.uri, dialogTitle: title });
     return;
   }
-  const file = new File([text], name, { type: 'application/json' });
+  const file = new File([text], name, { type: mime });
   if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title }); return; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-/** Tudo do app num objeto só. Com `photos`, as fotos que você adicionou entram junto (as do histórico já vêm no app). */
+/** Tudo do app num objeto só. Backups antigos com contas continuam sendo lidos (as contas são ignoradas). */
 export async function buildBackup(withPhotos) {
-  const out = {
-    app: 'diario-de-trades', v: 2, at: new Date().toISOString(),
-    trades: D.trades, accounts: AC.accounts.all, payouts: AC.payouts.all, expenses: AC.expenses.all, adjusts: AC.adjusts.all, settings: allSettings(),
-  };
+  const { tradeDraft: _draft, ...settings } = allSettings();
+  const out = { app: 'diario-de-trades', v: 2, at: new Date().toISOString(), trades: D.trades, settings };
   if (withPhotos) out.photos = await P.exportPhotos([...D.usedPhotoIds()]);
   return out;
 }
 export async function applyBackup(d) {
   const old = Array.isArray(d);
   const trades = old ? d : d && d.trades;
-  if (!Array.isArray(trades) || !trades.every(t => t && t.date && t.asset)) throw new Error('Esse arquivo não parece um backup do Diário.');
+  const RESULTS = new Set(['OPEN', 'WIN', 'LOSS', 'BE']);
+  if (!Array.isArray(trades) || !trades.every(t => t && validISO(t.date) && typeof t.asset === 'string' && t.asset.trim() && RESULTS.has(t.result))) {
+    throw new Error('Esse arquivo não parece um backup válido do Diário.');
+  }
   let photos = 0;
-  if (!old && d.photos) { const r = await P.importPhotos(d.photos); photos = r.n; trades.forEach(t => (t.photos || []).forEach(p => { if (r.dims[p.id] && !p.w) Object.assign(p, r.dims[p.id]); })); }
+  if (!old && d.photos && typeof d.photos === 'object') {
+    const r = await P.importPhotos(d.photos); photos = r.n;
+    trades.forEach(t => (t.photos || []).forEach(p => { if (r.dims[p.id] && !p.w) Object.assign(p, r.dims[p.id]); }));
+  }
   D.replaceAll(trades);
-  if (!old) {
-    AC.accounts.replace(d.accounts); AC.payouts.replace(d.payouts); AC.expenses.replace(d.expenses); AC.adjusts.replace(d.adjusts);
-    if (d.settings) replaceSettings(d.settings);
+  if (!old && d.settings && typeof d.settings === 'object' && !Array.isArray(d.settings)) {
+    const { tradeDraft: _draft, ...safe } = d.settings;
+    const currentDraft = D.tradeDraft();
+    const lastBackupAt = [getSetting('lastBackupAt', ''), safe.lastBackupAt || '', String(d.at || '').slice(0, 10)].filter(Boolean).sort().pop() || '';
+    replaceSettings({ ...safe, ...(currentDraft ? { tradeDraft: currentDraft } : {}), ...(lastBackupAt ? { lastBackupAt } : {}) });
   }
   setTimeout(() => P.gc(D.usedPhotoIds()), 600);
-  return { trades: trades.length, accounts: old ? 0 : (d.accounts || []).length, photos };
+  return { trades: trades.length, photos };
 }
 export const backupName = suffix => `diario-trades-${todayISO()}${suffix}.json`;
 
-// ---------- página ----------
-acts.settings = () => {
-  let off = () => {};
-  const pg = openPage({ title: 'Ajustes', cls: 'detail', onClose: () => off() });
-  const render = async () => {
-    const pending = D.pendingLinks().length, info = await P.storageInfo(), stored = await P.storedCount();
-    if (!pg.el.isConnected) return;
-    pg.body.innerHTML = `
-      <section class="card"><div class="sec-head"><h3>Backup</h3></div>
-        <p class="hint bk-stat"><b>${D.trades.length}</b> trades<i class="sep"></i><b>${AC.accounts.all.length}</b> ${AC.accounts.all.length === 1 ? 'conta' : 'contas'}<i class="sep"></i><b>${stored}</b> ${stored === 1 ? 'foto sua' : 'fotos suas'}</p>
-        <p class="hint">Tudo fica guardado só neste aparelho. Se você desinstalar o app, os dados vão junto, então salve um backup de vez em quando.</p>
-        <button class="btn wide" data-act="bk-save" data-p="1">${icon('share', 18)}Salvar backup com fotos</button>
-        <button class="btn ghost wide" data-act="bk-save" data-p="0">${icon('share', 18)}Salvar backup leve, sem fotos</button>
-        <button class="btn ghost wide" data-act="bk-load">${icon('down', 18)}Restaurar de um arquivo</button>
-        <button class="link center" data-act="bk-paste">Colar o texto do backup</button></section>
-      <section class="card"><div class="sec-head"><h3>Fotos</h3></div>
-        <div class="kvl"><div><span>Fotos no histórico</span><b class="num">${D.trades.filter(t => (t.photos || []).length).length} trades</b></div>
-          ${info ? `<div><span>Espaço usado pelo app</span><b class="num">${mb(info.used)}</b></div>` : ''}</div>
-        ${pending ? `<p class="hint" style="margin-top:12px">${pending} ${pending === 1 ? 'trade ainda tem' : 'trades ainda têm'} só o link do TradingView, sem foto.</p><button class="btn ghost wide" data-act="tv-all">Baixar os prints dos links</button>` : ''}
-        <button class="btn ghost wide" data-act="ph-clean">Liberar espaço de fotos sem uso</button></section>
-      <section class="card"><div class="sec-head"><h3>Risco</h3></div>
-        <button class="lrow" data-act="risk-setup"><i class="lic">${icon('shield', 18)}</i><div class="mid"><div class="a">Risco por setup</div><div class="b2">${riskSummary()}</div></div>${icon('chev', 18)}</button></section>
-      <section class="card"><div class="sec-head"><h3>Listas</h3></div>
-        <button class="lrow" data-act="list-conf"><i class="lic">${icon('layers', 18)}</i><div class="mid"><div class="a">Confluências</div><div class="b2">${confList().length} marcações para o trade</div></div>${icon('chev', 18)}</button>
-        <button class="lrow" data-act="list-tags"><i class="lic">${icon('flag', 18)}</i><div class="mid"><div class="a">Erros</div><div class="b2">${tagList().length} marcações de erro</div></div>${icon('chev', 18)}</button></section>
-      <section class="card"><div class="sec-head"><h3>Sobre</h3></div>
-        <p class="hint">Diário de Trades<i class="sep"></i>versão ${esc(pkg.version)}<br>Os dados ficam só no seu aparelho. O app não envia nada para a internet, a não ser quando você baixa o print de um link do TradingView.</p></section>`;
-  };
-  render();
-  const h = () => { if (pg.el.isConnected) render(); };
-  off = D.onChange(h);
-  pg.el.addEventListener('dt:refresh', h);
-};
-const refresh = () => document.querySelectorAll('.page').forEach(p => p.dispatchEvent(new Event('dt:refresh')));
+// ---------- aba ----------
+let cfgSeq = 0;
+export async function renderConfig() {
+  const seq = ++cfgSeq;
+  $('#view').innerHTML = `<header class="top"><div><h1>Ajustes</h1><p class="sub">Seus dados, risco e listas</p></div></header><div id="cfg-body"><div class="card"><p class="hint">Calculando espaço usado…</p></div></div>`;
+  const [info, stored] = await Promise.all([P.storageInfo(), P.storedCount()]);
+  if (seq !== cfgSeq || $('#view').dataset.view !== 'ajustes' || !$('#cfg-body')) return;
+  const pending = D.pendingLinks().length;
+  const lastBk = getSetting('lastBackupAt', ''), daysBk = lastBk ? daysBetween(lastBk, todayISO()) : null;
+  const bkWarn = D.trades.length > 0 && (daysBk === null || daysBk >= 14);
+  $('#cfg-body').innerHTML = `
+    <section class="card"><div class="sec-head"><h3>Backup e planilha</h3>${lastBk ? `<span class="pill">último ${fmtDateFull(lastBk).slice(0, 5)}</span>` : ''}</div>
+      <p class="hint bk-stat"><b>${D.trades.length}</b> trades<i class="sep"></i><b>${stored}</b> ${stored === 1 ? 'foto sua' : 'fotos suas'}</p>
+      <p class="hint ${bkWarn ? 'warn' : ''}">${lastBk
+        ? `${bkWarn ? 'Faz mais de 2 semanas do último backup. ' : ''}Último backup salvo em ${fmtDateFull(lastBk)}.`
+        : 'Tudo fica só neste aparelho. Se desinstalar o app sem backup, os dados vão junto.'}</p>
+      <button type="button" class="btn wide" data-act="bk-save" data-p="1">${icon('share', 18)}Salvar backup com fotos</button>
+      <button type="button" class="btn ghost wide" data-act="bk-save" data-p="0">${icon('up', 18)}Salvar backup leve, sem fotos</button>
+      <button type="button" class="btn ghost wide" data-act="bk-load">${icon('down', 18)}Restaurar de um arquivo</button>
+      <div class="split-actions"><button type="button" class="link" data-act="bk-paste">Colar texto do backup</button><button type="button" class="link" data-act="csv-save">${icon('sheet', 15)} Exportar CSV (Excel)</button></div></section>
 
+    <section class="card"><div class="sec-head"><h3>Gestão de risco</h3></div>
+      <button type="button" class="lrow" data-act="risk-setup"><i class="lic">${icon('layers', 18)}</i><div class="mid"><div class="a">Risco por setup</div><div class="b2">${esc(riskSummary())}</div></div>${icon('chev', 18)}</button>
+      <button type="button" class="lrow" data-act="risk-limits"><i class="lic">${icon('shield', 18)}</i><div class="mid"><div class="a">Limites de perda em R</div><div class="b2">${esc(limitsSummary())}</div></div>${icon('chev', 18)}</button></section>
+
+    <section class="card"><div class="sec-head"><h3>Fotos e espaço</h3></div>
+      <div class="kvl"><div><span>Trades com foto</span><b class="num">${D.trades.filter(t => (t.photos || []).length).length} de ${D.trades.length}</b></div>
+        ${info && info.quota ? `<div><span>Espaço usado no aparelho</span><b class="num">${mb(info.used)} <small class="mut">de ${mb(info.quota)}</small></b></div>` : ''}</div>
+      ${pending ? `<p class="hint" style="margin-top:12px">${pending} ${pending === 1 ? 'trade ainda tem' : 'trades ainda têm'} só o link do TradingView, sem foto.</p><button type="button" class="btn ghost wide" data-act="tv-all">Baixar os prints dos links</button>` : ''}
+      <button type="button" class="btn ghost wide" data-act="ph-clean">Liberar espaço de fotos sem uso</button></section>
+
+    <section class="card"><div class="sec-head"><h3>Listas do formulário</h3></div>
+      <button type="button" class="lrow" data-act="list-conf"><i class="lic">${icon('layers', 18)}</i><div class="mid"><div class="a">Confluências</div><div class="b2">${confList().length} marcações a favor do trade</div></div>${icon('chev', 18)}</button>
+      <button type="button" class="lrow" data-act="list-tags"><i class="lic">${icon('flag', 18)}</i><div class="mid"><div class="a">Erros e desvios</div><div class="b2">${tagList().length} marcações de erro</div></div>${icon('chev', 18)}</button></section>
+
+    <section class="card"><div class="sec-head"><h3>Sobre</h3></div>
+      <p class="hint">Diário de Trades<i class="sep"></i>versão ${esc(pkg.version)}<br>Seus dados ficam só no aparelho. O app só acessa a internet quando você pede para baixar o print de um link do TradingView.</p></section>`;
+}
+const $ = (s, r = document) => r.querySelector(s);
+const refreshCfg = () => {
+  const v = $('#view')?.dataset.view;
+  if (v === 'ajustes') renderConfig();
+  else if (v === 'painel' || v === 'trades' || v === 'stats') redraw();
+  // Em "novo", o próprio formulário ouve dt:risk sem ser desmontado.
+};
+acts.settings = () => acts.go({ dataset: { v: 'ajustes' } });
+
+// ---------- backup ----------
+const isCancel = e => /cancel|abort|dismiss/i.test(String(e && (e.message || e)));
 acts['bk-save'] = async el => {
   const full = el.dataset.p === '1';
   el.disabled = true; const t0 = el.innerHTML; el.textContent = 'Preparando…';
   try {
     const b = await buildBackup(full);
-    await shareFile(backupName(full ? '' : '-leve'), JSON.stringify(b), 'Backup do Diário de Trades');
-    toast(full ? 'Backup pronto ✓' : 'Backup leve pronto ✓');
-  } catch (e) { if (!/cancel|abort|dismiss/i.test(String(e && (e.message || e)))) toast('Não consegui gerar o backup'); }
-  el.disabled = false; el.innerHTML = t0;
+    await shareFile(backupName(full ? '' : '-leve'), JSON.stringify(b), 'Guardar backup do Diário de Trades');
+    setSetting('lastBackupAt', todayISO());
+    toast(full ? 'Backup com fotos pronto ✓' : 'Backup leve pronto ✓');
+    refreshCfg();
+  } catch (e) { if (!isCancel(e)) toast('Não consegui gerar o backup'); }
+  if (el.isConnected) { el.disabled = false; el.innerHTML = t0; }
+};
+acts['csv-save'] = async el => {
+  if (!D.trades.length) { toast('Não há trades para exportar'); return; }
+  el.disabled = true;
+  try {
+    await shareFile(`diario-trades-${todayISO()}.csv`, tradesToCSV(D.trades), 'Exportar trades para planilha', 'text/csv;charset=utf-8');
+    toast(`${D.trades.length} trades exportados ✓`);
+  } catch (e) { if (!isCancel(e)) toast('Não consegui exportar a planilha'); }
+  if (el.isConnected) el.disabled = false;
 };
 async function confirmImport(d) {
-  const old = Array.isArray(d), n = old ? d.length : (d.trades || []).length, a = old ? 0 : (d.accounts || []).length;
-  const ok = await confirmSheet({ title: 'Restaurar este backup?', text: `${n} trades${a ? `, ${a} contas` : ''}${!old && d.photos ? `, ${Object.keys(d.photos).length} fotos` : ''}. Isso substitui o que está no app agora.`, ok: 'Restaurar', danger: true });
+  const old = Array.isArray(d), list = old ? d : (d && d.trades);
+  if (!Array.isArray(list)) { toast('Esse arquivo não parece um backup do Diário'); return; }
+  const nPh = !old && d.photos && typeof d.photos === 'object' ? Object.keys(d.photos).length : 0;
+  const ok = await confirmSheet({
+    title: 'Restaurar este backup?',
+    text: `${list.length} trades${nPh ? `, ${nPh} fotos` : ''}. Isso substitui os trades atuais do app.`,
+    ok: 'Restaurar', danger: true,
+  });
   if (!ok) return;
-  try { const r = await applyBackup(d); toast(`${r.trades} trades restaurados ✓`); redraw(); refresh(); }
-  catch (e) { toast(String(e.message || 'Backup inválido').slice(0, 80)); }
+  try { const r = await applyBackup(d); toast(`${r.trades} trades restaurados ✓`); redraw(); }
+  catch (e) { toast(String(e.message || 'Backup inválido').slice(0, 100), 3500); }
 }
 acts['bk-load'] = () => {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json,text/plain';
@@ -118,14 +162,15 @@ acts['bk-load'] = () => {
   inp.click();
 };
 acts['bk-paste'] = () => {
-  const body = openSheet(`<h2>Colar o backup</h2><p class="hint" style="margin:-6px 0 12px">Cole aqui o texto do backup. Depois você confirma antes de substituir os dados.</p>
-    <textarea class="inp" id="bk-txt" style="min-height:150px"></textarea><div class="btns-r"><button class="btn" id="bk-go">Continuar</button></div>`);
+  const body = openSheet(`<h2>Colar o backup</h2><p class="hint" style="margin:-6px 0 12px">Cole o texto do arquivo de backup. Você confirma antes de substituir os dados.</p>
+    <textarea class="inp" id="bk-txt" style="min-height:150px" placeholder='{"app":"diario-de-trades",…}'></textarea><div class="btns-r"><button type="button" class="btn" id="bk-go">Continuar</button></div>`);
   body.querySelector('#bk-go').onclick = async () => {
-    try { const d = JSON.parse(body.querySelector('#bk-txt').value); body.close(); await confirmImport(d); } catch { toast('Texto inválido'); }
+    let d; try { d = JSON.parse(body.querySelector('#bk-txt').value); } catch { toast('Texto inválido'); return; }
+    body.close(); await confirmImport(d);
   };
 };
 
-// ---------- prints dos links ----------
+// ---------- prints dos links / espaço ----------
 acts['tv-all'] = async el => {
   const todo = D.pendingLinks(); if (!todo.length) return;
   el.disabled = true; let ok = 0, bad = 0;
@@ -133,46 +178,99 @@ acts['tv-all'] = async el => {
     el.textContent = `Baixando ${i + 1} de ${todo.length}…`;
     try { const ref = await P.importTV(todo[i].link); D.update(todo[i]._id, { photos: [{ ...ref, label: 'Entrada' }] }); P.pending.delete(ref.id); ok++; } catch { bad++; }
   }
-  toast(bad ? `${ok} baixados, ${bad} falharam` : `${ok} prints salvos ✓`); refresh();
+  toast(bad ? `${ok} baixados, ${bad} falharam` : `${ok} prints salvos ✓`);
 };
-acts['ph-clean'] = async () => { await P.gc(D.usedPhotoIds()); toast('Espaço liberado ✓'); refresh(); };
+acts['ph-clean'] = async () => { await P.gc(D.usedPhotoIds()); toast('Espaço liberado ✓'); refreshCfg(); };
 
-// ---------- risco por setup ----------
+// ---------- risco por setup (sem contas) ----------
+const RISK_PRESETS = [
+  { t: 'Conservador', d: '100 · 50 · 25', v: [100, 50, 25] },
+  { t: 'Moderado', d: '100 · 75 · 50', v: [100, 75, 50] },
+  { t: 'Mesmo risco', d: '100 · 100 · 100', v: [100, 100, 100] },
+];
 acts['risk-setup'] = () => {
-  const parse = s => { const v = parseFloat(String(s ?? '').replace(',', '.')); return isNaN(v) ? null : v; };
-  const cur = D.setupRiskMap();
+  const cur = D.setupRiskMap(), base = D.baseRisk();
   const body = openSheet(`<h2>Risco por setup</h2>
-    <p class="hint" style="margin:-6px 0 8px">Quanto do risco normal de cada conta usar em cada setup. 100% é o risco normal e 50% é metade. Deixe vazio para não sugerir; o Setup A vazio conta como 100%.</p>
-    ${[3, 2, 1].map(n => `<div class="rs-row"><span class="lvb l${n}">${D.setupName(n)}</span><div class="rs-in"><input class="inp sm" data-s="${n}" inputmode="decimal" value="${cur[n] ?? ''}" placeholder="${n === 3 ? '100' : ''}" autocomplete="off"><em>%</em></div></div>`).join('')}
-    <p class="hint" id="rs-ex" style="margin-top:12px"></p>`, { onClose: () => { refresh(); window.dispatchEvent(new Event('dt:risk')); } });
-  const ins = [...body.querySelectorAll('[data-s]')];
-  const paint = () => {
-    body.querySelector('#rs-ex').textContent = D.hasSetupRisk()
-      ? 'Com risco normal de 1%: ' + [3, 2, 1].filter(n => D.setupRiskOf(n) !== null).map(n => `${D.setupName(n).replace('Setup ', '')} ${fp(D.setupRiskOf(n) / 100)}%`).join(' · ') : '';
-  };
-  ins.forEach(i => i.addEventListener('input', () => {
+    <p class="hint" style="margin:-6px 0 12px">Defina seu risco normal por trade e quanto dele usar em cada setup. A sugestão aparece no formulário e em Stats.</p>
+    <label class="fld"><span>Risco normal por trade (Setup A = 100%)</span><div class="inp-wrap"><input class="inp num" id="rs-base" inputmode="decimal" value="${String(base).replace('.', ',')}" autocomplete="off"><em>%</em></div></label>
+    <div class="qsub">Modelos rápidos (A · B · C)</div>
+    <div class="qchips pick" id="rs-presets">${RISK_PRESETS.map((p, i) => `<button type="button" data-preset="${i}">${p.t} <small class="cnt">${p.d}</small></button>`).join('')}</div>
+    <div class="qsub">Multiplicador de cada setup (% do risco normal)</div>
+    ${[3, 2, 1].map(n => `<div class="rs-row"><span><span class="lvb l${n}">${D.LEVEL_NAME[n]}</span>${D.setupName(n)}</span><div class="rs-in"><input class="inp sm num" data-s="${n}" inputmode="decimal" value="${cur[n] ?? ''}" placeholder="${n === 3 ? '100' : 'vazio'}" autocomplete="off"><em>%</em></div></div>`).join('')}
+    <div class="calc-box" id="rs-ex" style="margin-top:12px"></div>
+    <button type="button" class="btn" id="rs-ok" style="margin-top:14px">Concluir</button>`,
+    { onClose: () => { refreshCfg(); window.dispatchEvent(new Event('dt:risk')); } });
+  const baseIn = body.querySelector('#rs-base'), ins = [...body.querySelectorAll('[data-s]')];
+  const save = () => {
+    const b = parseNum(baseIn.value);
+    if (b !== null && b > 0 && b <= 100) setSetting('baseRisk', +b.toFixed(3));
     const next = {};
-    ins.forEach(x => { const v = parse(x.value); if (v !== null && v > 0 && v <= 500) next[x.dataset.s] = v; });
-    setSetting('setupRisk', next); paint();
-  }));
-  paint();
+    ins.forEach(x => { const v = parseNum(x.value); if (v !== null && v > 0 && v <= 500) next[x.dataset.s] = +v.toFixed(2); });
+    setSetting('setupRisk', next);
+    const bOk = D.baseRisk();
+    body.querySelector('#rs-ex').innerHTML = '<span>Risco efetivo por trade</span><b>' + [3, 2, 1].map(n => {
+      const v = b > 0 && b <= 100 ? D.setupRiskOf(n) : null;
+      return v !== null ? `${D.LEVEL_NAME[n]} ${fp(bOk * v / 100)}%` : `${D.LEVEL_NAME[n]} —`;
+    }).join(' · ') + '</b>';
+  };
+  baseIn.addEventListener('input', save);
+  ins.forEach(i => i.addEventListener('input', save));
+  body.querySelectorAll('[data-preset]').forEach(btn => btn.onclick = () => {
+    const p = RISK_PRESETS[+btn.dataset.preset];
+    ins.forEach((inp, i) => { inp.value = String(p.v[i]); });
+    body.querySelectorAll('[data-preset]').forEach(x => x.classList.toggle('on', x === btn));
+    save();
+  });
+  body.querySelector('#rs-ok').onclick = () => { save(); body.close(); };
+  save();
+};
+
+// ---------- limites de perda diária / semanal ----------
+acts['risk-limits'] = () => {
+  const l = D.riskLimits();
+  const body = openSheet(`<h2>Limites de perda em R</h2>
+    <p class="hint" style="margin:-6px 0 12px">O Painel avisa quando suas perdas fechadas chegarem perto do limite do dia (hoje) ou da semana (segunda a domingo). Deixe vazio ou 0 para desligar.</p>
+    <div class="row2">
+      <label class="fld"><span>Limite no dia</span><div class="inp-wrap"><input class="inp num" id="lm-day" inputmode="decimal" value="${l.day || ''}" placeholder="ex.: 2" autocomplete="off"><em>R</em></div></label>
+      <label class="fld"><span>Limite na semana</span><div class="inp-wrap"><input class="inp num" id="lm-week" inputmode="decimal" value="${l.week || ''}" placeholder="ex.: 4" autocomplete="off"><em>R</em></div></label>
+    </div>
+    <div class="qchips pick"><button type="button" data-lm="1,2">Leve: 1R / 2R</button><button type="button" data-lm="2,4">Padrão: 2R / 4R</button><button type="button" data-lm="3,6">Amplo: 3R / 6R</button></div>
+    <p class="hint" id="lm-msg">Informe valores positivos: 2 significa parar ao chegar em −2R.</p>
+    <button type="button" class="btn" id="lm-ok" style="margin-top:12px">Salvar limites</button>`);
+  const dIn = body.querySelector('#lm-day'), wIn = body.querySelector('#lm-week');
+  body.querySelectorAll('[data-lm]').forEach(b => b.onclick = () => {
+    const [d, w] = b.dataset.lm.split(','); dIn.value = d; wIn.value = w;
+    body.querySelectorAll('[data-lm]').forEach(x => x.classList.toggle('on', x === b));
+  });
+  body.querySelector('#lm-ok').onclick = () => {
+    const d = parseNum(dIn.value) || 0, w = parseNum(wIn.value) || 0;
+    if (d < 0 || w < 0 || d > 100 || w > 500) { toast('Use valores positivos (ex.: 2 para −2R)'); return; }
+    if (d && w && w < d) { toast('O limite da semana normalmente é maior ou igual ao do dia'); return; }
+    setSetting('limitDayR', +d.toFixed(2)); setSetting('limitWeekR', +w.toFixed(2));
+    body.close(); redraw(); toast('Limites atualizados ✓');
+  };
 };
 
 // ---------- listas ----------
 function listSheet(title, key, get, defaults) {
-  const body = openSheet('<div id="ls"></div>', { onClose: refresh });
+  const body = openSheet('<div id="ls"></div>', { onClose: refreshCfg });
   const draw = () => {
     const items = get();
-    body.querySelector('#ls').innerHTML = `<h2>${title}</h2><div class="qchips pick wrap">${items.map(x => `<button type="button" class="on" data-x="${esc(x)}">${esc(x)}<span>${icon('x', 14)}</span></button>`).join('') || '<span class="hint">Nenhum item.</span>'}</div>
-      <div class="add-row"><input class="inp" id="ls-in" placeholder="Novo item" autocomplete="off"><button class="btn sm" id="ls-add">Adicionar</button></div>
-      <button class="link center" id="ls-def">Restaurar padrão</button>`;
+    body.querySelector('#ls').innerHTML = `<h2>${title}</h2><p class="hint" style="margin:-8px 0 12px">Toque num item para remover.</p><div class="qchips pick wrap">${items.map(x => `<button type="button" class="on" data-x="${esc(x)}">${esc(x)}<span>${icon('x', 14)}</span></button>`).join('') || '<span class="hint">Nenhum item.</span>'}</div>
+      <div class="add-row"><input class="inp" id="ls-in" placeholder="Novo item" autocomplete="off"><button type="button" class="btn sm" id="ls-add">Adicionar</button></div>
+      <button type="button" class="link center" id="ls-def">Restaurar padrão</button>`;
     body.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { setSetting(key, get().filter(x => x !== b.dataset.x)); draw(); });
-    const add = () => { const v = body.querySelector('#ls-in').value.trim(); if (!v) return; if (!get().includes(v)) setSetting(key, [...get(), v]); draw(); };
+    const inp = body.querySelector('#ls-in');
+    const add = () => {
+      const v = inp.value.trim(); if (!v) return;
+      if (get().some(x => x.toLowerCase() === v.toLowerCase())) { toast('Esse item já existe'); return; }
+      setSetting(key, [...get(), v]); draw(); body.querySelector('#ls-in').focus();
+    };
     body.querySelector('#ls-add').onclick = add;
-    body.querySelector('#ls-in').addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
-    body.querySelector('#ls-def').onclick = () => { setSetting(key, defaults); draw(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
+    body.querySelector('#ls-def').onclick = () => { setSetting(key, [...defaults]); draw(); };
   };
   draw();
 }
 acts['list-conf'] = () => listSheet('Confluências', 'confList', confList, D.DEFAULT_CONF);
-acts['list-tags'] = () => listSheet('Erros', 'tagList', tagList, D.DEFAULT_TAGS);
+acts['list-tags'] = () => listSheet('Erros e desvios', 'tagList', tagList, D.DEFAULT_TAGS);

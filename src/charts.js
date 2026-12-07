@@ -61,14 +61,6 @@ Chart.register(crosshair, endMarks);
 let live = [];
 const byId = new Map();
 export function destroyCharts() { live.forEach(c => c.destroy()); live = []; byId.clear(); }
-/** Gráficos de uma página por cima das abas: some junto com a página, sem mexer nos gráficos de baixo. */
-export function chartScope() {
-  const mine = [];
-  return {
-    mount(id, cfg) { const el = document.getElementById(id); if (!el) return null; const c = new Chart(el, cfg); mine.push([id, c]); byId.set(id, c); return c; },
-    destroy() { mine.forEach(([id, c]) => { c.destroy(); if (byId.get(id) === c) byId.delete(id); }); mine.length = 0; },
-  };
-}
 export function mount(id, cfg) {
   const el = document.getElementById(id); if (!el) return null;
   const c = new Chart(el, cfg); live.push(c); byId.set(id, c); return c;
@@ -128,15 +120,6 @@ export const tip = (fmt, multi = false) => ({
 });
 
 // ---------- peças em HTML / SVG ----------
-/** Anel de progresso: preenchimento com a cor do estado e trilho em tom mais claro da mesma cor. */
-export function ring({ ratio = 0, color = C.acc, size = 92, stroke = 9, value = '', label = '' }) {
-  const r = (size - stroke) / 2, len = 2 * Math.PI * r, k = Math.max(0, Math.min(1, ratio));
-  return `<div class="ring" style="width:${size}px"><div class="ring-svg" style="height:${size}px"><svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" style="width:${size}px;height:${size}px;stroke-width:${stroke}">
-    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" stroke="${alpha(color, .16)}"/>
-    ${k > 0 ? `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" stroke="${color}" stroke-dasharray="${(len * k).toFixed(1)} ${len.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>` : ''}
-  </svg><div class="ring-val">${value}</div></div><div class="ring-lbl">${esc(label)}</div></div>`;
-}
-export const STATE_COLOR = { ok: C.up, warn: C.warn, bad: C.dn, idle: C.acc };
 /** Medidor fino: o preenchimento mostra a gravidade; o trilho é a mesma cor mais clara. */
 export function meter(ratio, color = C.acc, h = 6) {
   return `<div class="meter" style="height:${h}px;background:${alpha(color, .16)}"><i style="width:${(Math.max(0, Math.min(1, ratio)) * 100).toFixed(1)}%;background:${color}"></i></div>`;
@@ -157,17 +140,10 @@ export function hbars(rows, fmt) {
     const w = Math.abs(r.v) * unit;
     const style = r.v >= 0 ? `left:${zero.toFixed(2)}%;width:${w.toFixed(2)}%;background:${C.up}`
       : onlyNeg ? `left:0;width:${w.toFixed(2)}%;background:${C.dn}` : `right:${(100 - zero).toFixed(2)}%;width:${w.toFixed(2)}%;background:${C.dn}`;
-    return `<div class="hb-row${r.sub && r.sub.length > 26 ? ' hb-stack' : ''}"${r.act ? ` data-act="${r.act}" data-k="${esc(r.key || r.label)}"` : ''}><div class="hb-name"><span>${esc(r.label)}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>
+    return `<div class="hb-row${r.sub && r.sub.length > 26 ? ' hb-stack' : ''}"${r.act ? ` role="button" tabindex="0" data-act="${r.act}" data-k="${esc(r.key || r.label)}"` : ''}><div class="hb-name"><span>${esc(r.label)}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>
       <div class="hb-val num ${r.v > 0 ? 'pos' : r.v < 0 ? 'neg' : 'mut'}">${fmt(r.v)}</div><div class="hb-track"><b class="hb-zero" style="left:${zero.toFixed(2)}%"></b>${r.v ? `<i style="${style}"></i>` : ''}</div></div>`;
   }).join('')}</div>`;
 }
-export function spark(values, color = C.acc, w = 64, h = 22) {
-  if (values.length < 2) return '';
-  const mn = Math.min(...values), mx = Math.max(...values), sp = mx - mn || 1;
-  const pts = values.map((v, i) => `${(i / (values.length - 1) * (w - 4) + 2).toFixed(1)},${(h - 3 - (v - mn) / sp * (h - 6)).toFixed(1)}`).join(' ');
-  return `<svg viewBox="0 0 ${w} ${h}" style="width:${w}px;height:${h}px;stroke-width:1.8"><polyline points="${pts}" stroke="${color}" fill="none"/></svg>`;
-}
-
 // ---------- legenda e tabela de cada gráfico ----------
 export function legend(chartId, items) {
   if (items.length < 2) return '';
