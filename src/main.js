@@ -16,6 +16,7 @@ import { renderPainel } from './views/painel.js';
 import { renderTrades, renderNovo } from './views/trades.js';
 import { renderStats } from './views/stats.js';
 import { renderConfig } from './views/config.js';
+import { startDriveBackup } from './driveBackup.js';
 
 const TABS = [
   { k: 'painel', t: 'Painel', i: 'home', r: () => renderPainel() },
@@ -96,6 +97,7 @@ try {
 } catch { /* navegador */ }
 
 P.persistStorage();
+startDriveBackup();
 go('painel');
 setTimeout(() => P.gc(D.usedPhotoIds()), 5000);
 window.__app = { D, P, go };

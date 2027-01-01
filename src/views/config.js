@@ -6,10 +6,12 @@ import pkg from '../../package.json';
 import * as D from '../data.js';
 import * as P from '../photos.js';
 import { tradesToCSV } from '../export.js';
-import { esc, num, todayISO, fmtDateFull, parseNum, validISO, daysBetween } from '../util.js';
+import { esc, num, todayISO, fmtDateFull, parseNum, daysBetween } from '../util.js';
 import { icon } from '../icons.js';
 import { acts, toast, openSheet, confirmSheet } from '../ui.js';
-import { allSettings, replaceSettings, setSetting, getSetting } from '../store.js';
+import { setSetting, getSetting } from '../store.js';
+import { buildBackup, applyBackup, backupName } from '../backup.js';
+import { driveState, pickDriveFolder, runDriveBackup, setDriveAuto, readDriveBackup, restoreDriveBackup, DRIVE_FILE } from '../driveBackup.js';
 import { redraw } from '../state.js';
 import { confList, tagList } from './form.js';
 
@@ -25,6 +27,38 @@ const limitsSummary = () => {
   return [l.day ? `Dia −${fp(l.day)}R` : '', l.week ? `Semana −${fp(l.week)}R` : ''].filter(Boolean).join(' · ');
 };
 
+// ---------- backup automático no Drive ----------
+const fmtBytes = b => (b < 1024 ? `${b} B` : b < 1048576 ? `${num(b / 1024, 0)} KB` : mb(b));
+const fmtWhen = iso => {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+};
+function driveSection() {
+  const st = driveState();
+  if (!st.native) {
+    return `<section class="card"><div class="sec-head"><h3>Backup automático no Drive</h3></div>
+      <p class="hint">Disponível no app Android: você escolhe uma pasta do Drive uma vez e o backup completo, com fotos, é gravado nela sozinho a cada mudança.</p></section>`;
+  }
+  if (!st.uri) {
+    return `<section class="card"><div class="sec-head"><h3>Backup automático no Drive</h3></div>
+      <p class="hint">Escolha uma pasta do seu Drive uma única vez, sem login dentro do app. Depois, toda vez que um trade, foto ou ajuste mudar, o backup completo é gravado nela sozinho e o Drive sincroniza quando houver internet.</p>
+      <button type="button" class="btn wide" data-act="drive-pick">${icon('up', 18)}Escolher pasta do Drive</button></section>`;
+  }
+  const info = st.lastInfo;
+  const status = st.busy
+    ? 'Gravando backup na pasta…'
+    : st.lastAt
+      ? `Último backup automático em ${fmtWhen(st.lastAt)}${info ? ` · ${info.trades} trades · ${info.photos} ${info.photos === 1 ? 'foto sua' : 'fotos suas'} · ${fmtBytes(info.bytes)}` : ''}`
+      : 'Ainda não houve backup automático nesta pasta.';
+  return `<section class="card"><div class="sec-head"><h3>Backup automático no Drive</h3><span class="pill">${st.auto ? 'ligado' : 'desligado'}</span></div>
+    <p class="hint bk-stat">Pasta: <b>${esc(st.folder || 'Pasta escolhida')}</b><i class="sep"></i>arquivo ${esc(DRIVE_FILE)}</p>
+    <p class="hint">${esc(status)}</p>
+    ${st.lastError ? `<p class="hint warn">${esc(st.lastError)}</p>` : ''}
+    <button type="button" class="btn wide" data-act="drive-now" ${st.busy ? 'disabled' : ''}>${icon('up', 18)}Fazer backup agora</button>
+    <button type="button" class="btn ghost wide" data-act="drive-restore">${icon('down', 18)}Restaurar do Drive</button>
+    <div class="split-actions"><button type="button" class="link" data-act="drive-pick">Trocar pasta</button><button type="button" class="link" data-act="drive-toggle">${st.auto ? 'Desligar automático' : 'Ligar automático'}</button></div></section>`;
+}
+
 // ---------- arquivo para fora do app ----------
 async function shareFile(name, text, title, mime = 'application/json') {
   if (Capacitor.isNativePlatform()) {
@@ -39,37 +73,6 @@ async function shareFile(name, text, title, mime = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-/** Tudo do app num objeto só. Backups antigos com contas continuam sendo lidos (as contas são ignoradas). */
-export async function buildBackup(withPhotos) {
-  const { tradeDraft: _draft, ...settings } = allSettings();
-  const out = { app: 'diario-de-trades', v: 2, at: new Date().toISOString(), trades: D.trades, settings };
-  if (withPhotos) out.photos = await P.exportPhotos([...D.usedPhotoIds()]);
-  return out;
-}
-export async function applyBackup(d) {
-  const old = Array.isArray(d);
-  const trades = old ? d : d && d.trades;
-  const RESULTS = new Set(['OPEN', 'WIN', 'LOSS', 'BE']);
-  if (!Array.isArray(trades) || !trades.every(t => t && validISO(t.date) && typeof t.asset === 'string' && t.asset.trim() && RESULTS.has(t.result))) {
-    throw new Error('Esse arquivo não parece um backup válido do Diário.');
-  }
-  let photos = 0;
-  if (!old && d.photos && typeof d.photos === 'object') {
-    const r = await P.importPhotos(d.photos); photos = r.n;
-    trades.forEach(t => (t.photos || []).forEach(p => { if (r.dims[p.id] && !p.w) Object.assign(p, r.dims[p.id]); }));
-  }
-  D.replaceAll(trades);
-  if (!old && d.settings && typeof d.settings === 'object' && !Array.isArray(d.settings)) {
-    const { tradeDraft: _draft, ...safe } = d.settings;
-    const currentDraft = D.tradeDraft();
-    const lastBackupAt = [getSetting('lastBackupAt', ''), safe.lastBackupAt || '', String(d.at || '').slice(0, 10)].filter(Boolean).sort().pop() || '';
-    replaceSettings({ ...safe, ...(currentDraft ? { tradeDraft: currentDraft } : {}), ...(lastBackupAt ? { lastBackupAt } : {}) });
-  }
-  setTimeout(() => P.gc(D.usedPhotoIds()), 600);
-  return { trades: trades.length, photos };
-}
-export const backupName = suffix => `diario-trades-${todayISO()}${suffix}.json`;
-
 // ---------- aba ----------
 let cfgSeq = 0;
 export async function renderConfig() {
@@ -79,8 +82,11 @@ export async function renderConfig() {
   if (seq !== cfgSeq || $('#view').dataset.view !== 'ajustes' || !$('#cfg-body')) return;
   const pending = D.pendingLinks().length;
   const lastBk = getSetting('lastBackupAt', ''), daysBk = lastBk ? daysBetween(lastBk, todayISO()) : null;
-  const bkWarn = D.trades.length > 0 && (daysBk === null || daysBk >= 14);
+  const drv = driveState();
+  const bkWarn = D.trades.length > 0 && (daysBk === null || daysBk >= 14) && !(drv.uri && drv.lastAt && !drv.lastError);
   $('#cfg-body').innerHTML = `
+    ${driveSection()}
+
     <section class="card"><div class="sec-head"><h3>Backup e planilha</h3>${lastBk ? `<span class="pill">último ${fmtDateFull(lastBk).slice(0, 5)}</span>` : ''}</div>
       <p class="hint bk-stat"><b>${D.trades.length}</b> trades<i class="sep"></i><b>${stored}</b> ${stored === 1 ? 'foto sua' : 'fotos suas'}</p>
       <p class="hint ${bkWarn ? 'warn' : ''}">${lastBk
@@ -106,7 +112,7 @@ export async function renderConfig() {
       <button type="button" class="lrow" data-act="list-tags"><i class="lic">${icon('flag', 18)}</i><div class="mid"><div class="a">Erros e desvios</div><div class="b2">${tagList().length} marcações de erro</div></div>${icon('chev', 18)}</button></section>
 
     <section class="card"><div class="sec-head"><h3>Sobre</h3></div>
-      <p class="hint">Diário de Trades<i class="sep"></i>versão ${esc(pkg.version)}<br>Seus dados ficam só no aparelho. O app só acessa a internet quando você pede para baixar o print de um link do TradingView.</p></section>`;
+      <p class="hint">Diário de Trades<i class="sep"></i>versão ${esc(pkg.version)}<br>Seus dados ficam no aparelho e, se você escolher a pasta, no backup automático do seu Drive. O app só acessa a internet quando você pede para baixar o print de um link do TradingView.</p></section>`;
 }
 const $ = (s, r = document) => r.querySelector(s);
 const refreshCfg = () => {
@@ -116,6 +122,50 @@ const refreshCfg = () => {
   // Em "novo", o próprio formulário ouve dt:risk sem ser desmontado.
 };
 acts.settings = () => acts.go({ dataset: { v: 'ajustes' } });
+// status do backup automático muda fora da tela: atualiza Ajustes se ela estiver aberta
+window.addEventListener('dt:drive', () => { if ($('#view')?.dataset.view === 'ajustes') renderConfig(); });
+
+// ---------- ações do backup no Drive ----------
+acts['drive-pick'] = async el => {
+  el.disabled = true;
+  try {
+    const r = await pickDriveFolder();
+    if (r.cancelled) return;
+    toast(`Pasta escolhida e primeiro backup gravado ✓`);
+  } catch (e) { toast(String(e.message || 'Não consegui usar essa pasta').slice(0, 140), 4000); }
+  finally { refreshCfg(); }
+};
+acts['drive-now'] = async el => {
+  el.disabled = true; el.textContent = 'Gravando…';
+  try {
+    const r = await runDriveBackup({ force: true });
+    toast(`Backup gravado: ${r.trades} trades, ${r.photos} fotos ✓`);
+  } catch (e) { toast(String(e.message || 'Não consegui gravar o backup').slice(0, 140), 4000); }
+  finally { refreshCfg(); }
+};
+acts['drive-toggle'] = () => {
+  const on = !driveState().auto;
+  setDriveAuto(on);
+  toast(on ? 'Backup automático ligado ✓' : 'Backup automático desligado');
+  refreshCfg();
+};
+acts['drive-restore'] = async el => {
+  el.disabled = true; el.textContent = 'Lendo a pasta…';
+  try {
+    const { data, preview } = await readDriveBackup();
+    const when = preview.at ? ` de ${fmtWhen(preview.at)}` : '';
+    const ok = await confirmSheet({
+      title: 'Restaurar o backup do Drive?',
+      text: `Backup${when}: ${preview.trades} trades${preview.photos ? `, ${preview.photos} fotos` : ''}. Isso substitui os trades atuais. Antes, o estado atual é guardado na mesma pasta, em diario-trades-antes-de-restaurar.json.`,
+      ok: 'Restaurar', danger: true,
+    });
+    if (!ok) return;
+    const r = await restoreDriveBackup(data);
+    toast(`${r.trades} trades restaurados do Drive ✓`);
+    redraw();
+  } catch (e) { toast(String(e.message || 'Não consegui restaurar').slice(0, 160), 4500); }
+  finally { refreshCfg(); }
+};
 
 // ---------- backup ----------
 const isCancel = e => /cancel|abort|dismiss/i.test(String(e && (e.message || e)));

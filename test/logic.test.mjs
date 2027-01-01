@@ -14,6 +14,7 @@ const A = await import('../src/analytics.js');
 const D = await import('../src/data.js');
 const { setSetting } = await import('../src/store.js');
 const { tradesToCSV } = await import('../src/export.js');
+const B = await import('../src/backup.js');
 
 let ok = 0, total = 0;
 const t = (name, fn) => { total++; try { fn(); ok++; console.log('ok  ', name); } catch (e) { console.error('FALHA', name, '\n', e); process.exitCode = 1; } };
@@ -170,6 +171,27 @@ t('CSV usa ponto e vírgula, vírgula decimal e escapa aspas/quebras', () => {
   assert.ok(csv.includes('"Disse ""sim""; ok\nlinha 2"'));
   const openCsv = tradesToCSV([{ date: '2026-12-01', asset: 'XAUUSD', dir: 'SELL', result: 'OPEN', r: 0 }]);
   assert.ok(openCsv.includes(';XAUUSD;Venda;Em aberto;;'));
+});
+
+// ---- backup automático: impressão digital e prévia
+t('impressão digital ignora status do Drive e rascunho, mas pega trade/ajuste/foto', () => {
+  const trades = [{ _id: 't1', date: '2026-12-01', asset: 'EURUSD', result: 'WIN', r: 2, photos: [{ id: 'p1' }] }];
+  const base = { baseRisk: 1, driveFolderUri: 'content://a', driveLastAt: 'x', tradeDraft: { a: 1 }, lastBackupAt: '2026-12-01' };
+  const fp = B.backupFingerprint(trades, base, ['p1']);
+  // gravar status/pasta do backup não dispara outro backup
+  assert.equal(B.backupFingerprint(trades, { ...base, driveLastAt: 'y', driveLastError: 'e', tradeDraft: null }, ['p1']), fp);
+  assert.notEqual(B.backupFingerprint([{ ...trades[0], r: 1 }], base, ['p1']), fp);
+  assert.notEqual(B.backupFingerprint(trades, { ...base, baseRisk: 0.5 }, ['p1']), fp);
+  assert.notEqual(B.backupFingerprint(trades, base, ['p1', 'p2']), fp);
+  assert.equal(B.backupFingerprint(trades, base, ['p1']), fp); // estável
+});
+t('ajustes do aparelho não viajam no backup e prévia valida o arquivo', () => {
+  const portable = B.portableSettings({ baseRisk: 1, driveFolderUri: 'u', tradeDraft: {}, lastBackupAt: 'd' });
+  assert.deepEqual(portable, { baseRisk: 1 });
+  const prev = B.backupPreview({ app: 'diario-de-trades', v: 2, at: '2027-01-01T10:00:00Z', trades: sample, photos: { p1: 'data:,', p2: 'data:,' } });
+  assert.equal(prev.trades, 3); assert.equal(prev.photos, 2); assert.equal(prev.at, '2027-01-01T10:00:00Z');
+  assert.throws(() => B.backupPreview({ trades: [{ date: 'x', asset: '', result: 'WIN' }] }));
+  assert.throws(() => B.backupPreview(null));
 });
 
 console.log(`\n${ok}/${total} testes ok`);
